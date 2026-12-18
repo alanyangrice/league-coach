@@ -93,6 +93,9 @@ def main() -> None:
 
     out = s.clips_dir / match_id
     out.mkdir(parents=True, exist_ok=True)
+    # Keep the raw match data next to the clips; the review step builds its data sheet from it.
+    (out / "match.json").write_text(json.dumps(match))
+    (out / "timeline.json").write_text(json.dumps(timeline))
 
     if game_running():
         raise SystemExit("A League game or replay is already open. Close it and run again.")

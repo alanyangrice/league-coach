@@ -34,3 +34,18 @@ during replay playback.
 
 The first run sets `EnableReplayApi=1` in `Config/game.cfg` (a backup is kept as `game.cfg.bak`).
 Replays only play on the patch they were recorded on, and downloads are capped at 50 a day.
+
+## Phase 2: death reviews
+
+After a capture, run:
+
+    .venv\Scripts\python -m leaguecoach.review            # latest captured match, every death
+    .venv\Scripts\python -m leaguecoach.review --death 2  # one death
+    .venv\Scripts\python -m leaguecoach.review --dry-run  # frames + prompt only, no API call
+
+Needs `ANTHROPIC_API_KEY` in `.env`. For each death it sends Claude 30 team-vision frames (every 5 s,
+then every 0.5 s for the last 10 s), 8 minimap close-ups, 14 no-fog frames and a data sheet from the
+Riot timeline. The verdict is judged only on what your team could see; the no-fog view goes in a
+separate hindsight section. Output: `clips/<match>/death_NN_review.md` and `.json`.
+Cost is about 70k input tokens per death (roughly $0.35 on claude-opus-5-5).
+Override the model with `LEAGUECOACH_MODEL`, effort with `LEAGUECOACH_EFFORT`.
