@@ -48,7 +48,7 @@ then every 0.5 s for the last 10 s), 8 minimap close-ups, 14 no-fog frames and a
 Riot timeline. The verdict is judged only on what your team could see; the no-fog view goes in a
 separate hindsight section. Output: `clips/<match>/death_NN_review.md` and `.json`.
 Cost is about 70k input tokens per death (roughly $0.35 on claude-opus-5-5).
-The prompt, review schema, model and frame settings live in `prompts/` (see prompts/README.md); `--prompts <folder>` tries a variant.
+The prompt, review schema, model and frame settings live in `agents/review/` (see agents/README.md); `--agent <folder>` tries a variant.
 
 ## Phase 3: automatic queue and review page
 

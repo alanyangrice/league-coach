@@ -21,18 +21,19 @@ from pathlib import Path
 
 from . import config, datasheet, frames
 
-PROMPTS_DIR = config.ROOT / "prompts"
+AGENTS_DIR = config.ROOT / "agents"
+DEFAULT_AGENT = AGENTS_DIR / "review"
 
 
-class Prompts:
-    """The review's prompt, schema and settings, read from a prompts/ folder (see prompts/README.md)."""
+class Agent:
+    """One agent's instructions, output schema and settings, read from its folder under agents/ (see agents/README.md)."""
 
     def __init__(self, folder: Path | None = None):
         import hashlib
         import tomllib
-        self.dir = Path(folder or os.environ.get("LEAGUECOACH_PROMPTS") or PROMPTS_DIR)
-        self.system = (self.dir / "review_system.md").read_text(encoding="utf-8").strip()
-        self.schema = json.loads((self.dir / "review_schema.json").read_text(encoding="utf-8"))
+        self.dir = Path(folder or os.environ.get("LEAGUECOACH_AGENT") or DEFAULT_AGENT)
+        self.system = (self.dir / "system.md").read_text(encoding="utf-8").strip()
+        self.schema = json.loads((self.dir / "schema.json").read_text(encoding="utf-8"))
         settings_text = (self.dir / "settings.toml").read_text(encoding="utf-8")
         cfg = tomllib.loads(settings_text)
         self.model = os.environ.get("LEAGUECOACH_MODEL") or cfg["model"]["name"]
@@ -85,7 +86,7 @@ def build_content(sheet: str, team: list[frames.Frame], minimap: list[frames.Fra
     return c
 
 
-def call_claude(content: list[dict], P: Prompts) -> tuple[dict, dict]:
+def call_claude(content: list[dict], P: Agent) -> tuple[dict, dict]:
     import anthropic
 
     client = anthropic.Anthropic()
@@ -107,7 +108,7 @@ def call_claude(content: list[dict], P: Prompts) -> tuple[dict, dict]:
     text = next(b.text for b in msg.content if b.type == "text")
     u = msg.usage
     usage = {"model": msg.model, "input_tokens": u.input_tokens, "output_tokens": u.output_tokens,
-             "prompt_version": P.version}
+             "agent": P.dir.name, "prompt_version": P.version}
     return json.loads(text), usage
 
 
@@ -163,7 +164,7 @@ def latest_match_dir(s: config.Settings) -> Path:
 
 
 def review_match(s: config.Settings, match_dir: Path, only: int | None = None, dry_run: bool = False,
-                 force: bool = False, prompts: Path | None = None) -> int:
+                 force: bool = False, agent: Path | None = None) -> int:
     """Review each captured death in match_dir. Skips deaths already reviewed unless force. Returns count."""
     info = json.loads((match_dir / "deaths.json").read_text())
     if not info["deaths"]:
@@ -171,7 +172,7 @@ def review_match(s: config.Settings, match_dir: Path, only: int | None = None, d
     match, timeline = _load_raw(match_dir, info["match_id"], s)
     me = info["me"]
     work = match_dir / "frames"
-    P = Prompts(prompts)
+    P = Agent(agent)
     T = P.times
     done = 0
     for d in info["deaths"]:
@@ -196,7 +197,7 @@ def review_match(s: config.Settings, match_dir: Path, only: int | None = None, d
         print(f"  {len(team)} team frames, {len(mini)} minimap, {len(hud)} panel, {len(sides)} side-panel close-ups, {len(allv)} no-fog frames")
         if dry_run:
             continue
-        print(f"  asking {P.model} (prompts {P.version})...")
+        print(f"  asking {P.model} (agent {P.dir.name} {P.version})...")
         review, usage = call_claude(content, P)
         (match_dir / f"{tag}_review.json").write_text(json.dumps({**review, "usage": usage}, indent=2), encoding="utf-8")
         (match_dir / f"{tag}_review.md").write_text(to_markdown(review, d, me, info["match_id"], usage), encoding="utf-8")
@@ -212,11 +213,11 @@ def main() -> None:
     ap.add_argument("--death", type=int, help="Only this death number")
     ap.add_argument("--dry-run", action="store_true", help="Extract frames and write the prompt, skip the API call")
     ap.add_argument("--force", action="store_true", help="Redo deaths that already have a review")
-    ap.add_argument("--prompts", type=Path, help="Use another prompts folder (default: prompts/)")
+    ap.add_argument("--agent", type=Path, help="Use another agent folder (default: agents/review)")
     args = ap.parse_args()
     s = config.load()
     match_dir = s.clips_dir / args.match if args.match else latest_match_dir(s)
-    review_match(s, match_dir, args.death, args.dry_run, args.force or bool(args.death), args.prompts)
+    review_match(s, match_dir, args.death, args.dry_run, args.force or bool(args.death), args.agent)
 
 
 if __name__ == "__main__":
