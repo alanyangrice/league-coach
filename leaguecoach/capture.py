@@ -1,0 +1,168 @@
+"""Phase 1 capture: one clip per death, the 45 seconds before it.
+
+Usage (League client open and signed in, no game running):
+    python -m leaguecoach.capture                 # most recent game
+    python -m leaguecoach.capture --match NA1_123 # a specific match
+    python -m leaguecoach.capture --list          # show recent matches
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from . import config
+from .lcu import LCU
+from .replay_api import ReplayAPI
+from .riot_api import RiotAPI, find_deaths, game_id_of
+
+
+def ensure_replay_api_enabled(league_dir: Path) -> bool:
+    """Set EnableReplayApi=1 in game.cfg. Returns True if the file was changed."""
+    cfg = league_dir / "Config" / "game.cfg"
+    text = cfg.read_text(encoding="utf-8-sig")
+    if "EnableReplayApi=1" in text:
+        return False
+    if "EnableReplayApi=" in text:
+        text = text.replace("EnableReplayApi=0", "EnableReplayApi=1")
+    else:
+        text = text.replace("[General]", "[General]\nEnableReplayApi=1", 1)
+    cfg.with_suffix(".cfg.bak").write_text(cfg.read_text(encoding="utf-8-sig"), encoding="utf-8")
+    cfg.write_text(text, encoding="utf-8")
+    return True
+
+
+def game_running() -> bool:
+    out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq League of Legends.exe"],
+                         capture_output=True, text=True).stdout
+    return "League of Legends.exe" in out
+
+
+def close_game() -> None:
+    subprocess.run(["taskkill", "/IM", "League of Legends.exe", "/F"], capture_output=True)
+
+
+def fmt(t: float) -> str:
+    return f"{int(t // 60):02d}-{int(t % 60):02d}"
+
+
+def load_match(s: config.Settings, lcu: LCU, match_id: str | None, list_only: bool):
+    if s.riot_api_key:
+        api = RiotAPI(s.riot_api_key, s.region)
+        puuid = api.puuid(s.riot_id) if s.riot_id else lcu.current_puuid()
+        ids = api.match_ids(puuid, 10)
+        if list_only:
+            for mid in ids:
+                m = api.match(mid)["info"]
+                me = next(p for p in m["participants"] if p["puuid"] == puuid)
+                print(f"{mid}  {m['gameMode']:10} {me['championName']:12} "
+                      f"{me['kills']}/{me['deaths']}/{me['assists']}  v{m['gameVersion']}")
+            sys.exit(0)
+        match_id = match_id or ids[0]
+        match, timeline = api.match(match_id), api.timeline(match_id)
+        return match_id, game_id_of(match_id), puuid, match, timeline, "riot-api"
+
+    from .lcu_match import match_and_timeline
+    print("No RIOT_API_KEY set: reading match data from the League client instead.")
+    puuid = lcu.current_puuid()
+    if list_only:
+        print("\n".join(map(str, lcu.recent_game_ids(10))))
+        sys.exit(0)
+    game_id = game_id_of(match_id) if match_id else lcu.recent_game_ids(1)[0]
+    match, timeline = match_and_timeline(lcu, game_id)
+    return f"{s.platform.upper()}_{game_id}", game_id, puuid, match, timeline, "lcu"
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--match", help="Match id like NA1_5123456789 (default: most recent)")
+    ap.add_argument("--list", action="store_true", help="List recent matches and exit")
+    ap.add_argument("--keep-open", action="store_true", help="Leave the replay open when done")
+    args = ap.parse_args()
+
+    s = config.load()
+    lcu = LCU(s.league_dir)
+    match_id, game_id, puuid, match, timeline, source = load_match(s, lcu, args.match, args.list)
+    me, deaths = find_deaths(match, timeline, puuid)
+    print(f"{match_id}: {me['championName']} (team {me['teamId']}), {len(deaths)} deaths [{source}]")
+    if not deaths:
+        return
+
+    out = s.clips_dir / match_id
+    out.mkdir(parents=True, exist_ok=True)
+
+    if game_running():
+        raise SystemExit("A League game or replay is already open. Close it and run again.")
+    if ensure_replay_api_enabled(s.league_dir):
+        print("Turned on the Replay API in game.cfg (backup saved as game.cfg.bak).")
+
+    lcu.ensure_downloaded(game_id)
+    print("Launching replay ...")
+    lcu.watch(game_id)
+
+    rp = ReplayAPI()
+    pb = rp.wait_until_ready()
+    print(f"Replay loaded, length {pb['length']:.0f}s")
+    time.sleep(3)
+
+    spec = rp.openapi()
+    if spec:
+        (out / "replay_openapi.json").write_text(json.dumps(spec, indent=2))
+
+    players = rp.live_players() or []
+    my_live = next((p for p in players if p.get("championName", "").lower() == me["championName"].lower()), {})
+    candidates = [my_live.get("riotIdGameName"), my_live.get("summonerName"),
+                  me.get("summonerName"), my_live.get("championName"), me["championName"]]
+    locked = rp.lock_camera_on(candidates)
+    print(f"Camera locked on: {locked!r}" if locked else "WARNING: could not lock camera on your champion")
+    rp.set_view(fog_of_war=True)
+
+    results = []
+    for d in deaths:
+        start = max(0.0, d.time_s - s.pre_death_seconds)
+        end = min(pb["length"], d.time_s + s.post_death_seconds)
+        print(f"  death {d.index} at {fmt(d.time_s)} (killer {d.killer}) -> recording {fmt(start)}..{fmt(end)}")
+        if locked:  # re-assert, seeking can drop the lock
+            rp.post("/replay/render", {"selectionName": locked, "cameraAttached": True})
+        t0 = time.time()
+        clip = rp.record(start, end, out, s.fps, s.width, s.height)
+        took = time.time() - t0
+        final = None
+        if clip:
+            final = out / f"death_{d.index:02d}_{fmt(d.time_s)}.webm"
+            if final.exists():
+                final.unlink()
+            clip.rename(final)
+        print(f"    {'saved ' + final.name if final else 'NO FILE PRODUCED'} ({took:.0f}s)")
+        results.append({**d.to_dict(), "clip": final.name if final else None,
+                        "clip_start_s": start, "clip_end_s": end, "record_seconds": round(took, 1)})
+
+    # Does the Live Client feed report kills during replay playback?
+    rp.seek(pb["length"] - 5, paused=False)
+    time.sleep(4)
+    live = rp.live_events()
+    (out / "live_events.json").write_text(json.dumps(live, indent=2))
+    live_kills = [e for e in (live or {}).get("Events", []) if e.get("EventName") == "ChampionKill"]
+    probe = {
+        "live_client_reachable": "error" not in (live or {}),
+        "champion_kill_events": len(live_kills),
+        "my_deaths_in_live_feed": [e["EventTime"] for e in live_kills
+                                   if e.get("VictimName") in {my_live.get("riotIdGameName"), my_live.get("summonerName"), me.get("summonerName")}],
+        "my_deaths_in_timeline": [d.time_s for d in deaths],
+    }
+    print(f"Live Client feed during replay: {probe}")
+
+    (out / "deaths.json").write_text(json.dumps({
+        "match_id": match_id, "source": source, "me": me, "camera_locked_on": locked,
+        "deaths": results, "live_client_probe": probe,
+    }, indent=2))
+    print(f"Done. Clips in {out}")
+    if not args.keep_open:
+        close_game()
+
+
+if __name__ == "__main__":
+    main()
