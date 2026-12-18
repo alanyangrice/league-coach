@@ -10,8 +10,8 @@ It ends with submit_review, which must cite at least one fact your student could
 replaces death_NN_review.json and keeps a log of every tool call.
 
 The agent's instructions and tools are in agents/investigator/ (plus agents/review for the
-coaching method, answer format and role files). The loop is a plain Messages API tool loop,
-because the tools read clips on this PC.
+coaching method, answer format and role files). The loop is written out by hand (same SDK as the
+Tool Runner) so it can enforce the tool budget and send back a submission that rests on hindsight.
 """
 from __future__ import annotations
 
