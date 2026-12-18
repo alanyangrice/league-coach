@@ -135,18 +135,22 @@ def main() -> None:
         start = max(0.0, d.time_s - s.pre_death_seconds)
         end = min(pb["length"], d.time_s + s.post_death_seconds)
         print(f"  death {d.index} at {fmt(d.time_s)} (killer {d.killer}) -> recording {fmt(start)}..{fmt(end)}")
-        t0 = time.time()
-        clip = rp.record(start, end, out, s.fps, follow_key=follow_key, fog_key=fog_key)
-        took = time.time() - t0
-        final = None
-        if clip:
-            final = out / f"death_{d.index:02d}_{fmt(d.time_s)}.webm"
-            if final.exists():
-                final.unlink()
-            clip.rename(final)
-        print(f"    {'saved ' + final.name if final else 'NO FILE PRODUCED'} ({took:.0f}s)")
-        results.append({**d.to_dict(), "clip": final.name if final else None,
-                        "clip_start_s": start, "clip_end_s": end, "record_seconds": round(took, 1)})
+        clips = {}
+        # "team": what you could see (your team's fog) - the basis for judging the decision.
+        # "all":  no team restriction (both teams' vision) - what actually happened.
+        for view, fk in (("team", fog_key), ("all", "f3")):
+            t0 = time.time()
+            clip = rp.record(start, end, out, s.fps, follow_key=follow_key, fog_key=fk)
+            took = time.time() - t0
+            final = None
+            if clip:
+                final = out / f"death_{d.index:02d}_{fmt(d.time_s)}_{view}.webm"
+                if final.exists():
+                    final.unlink()
+                clip.rename(final)
+            print(f"    {view:4} {'saved ' + final.name if final else 'NO FILE PRODUCED'} ({took:.0f}s)")
+            clips[view] = final.name if final else None
+        results.append({**d.to_dict(), "clips": clips, "clip_start_s": start, "clip_end_s": end})
 
     # Does the Live Client feed report kills during replay playback?
     rp.seek(pb["length"] - 5, paused=False)
