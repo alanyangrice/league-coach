@@ -14,7 +14,10 @@ MINIMAP = (3085, 1080, 340, 340)  # x, y, w, h at the recording's native size
 # Your champion's panel (bottom-left): portrait, HP/mana, stats, abilities with cooldown numbers,
 # summoner spells. At 1568 px wide these digits are ~8 px tall, so we also send this crop at 2x.
 HUD = (0, 1115, 430, 165)
-CROPS = {"minimap": (MINIMAP, 680), "hud": (HUD, 860)}
+# Scoreboard side panels (both teams): every player's level, HP, ult and summoner spells, and
+# respawn timers. Left = blue team, right = red team.
+SIDE_L, SIDE_R = (0, 170, 130, 700), (3310, 170, 130, 700)
+CROPS = {"minimap": (MINIMAP, 680), "minimap_seq": (MINIMAP, 480), "hud": (HUD, 860)}
 FRAME_WIDTH = 1568
 
 
@@ -66,16 +69,22 @@ def extract(clip: Path, clip_start_s: float, death_s: float, rel_times: list[flo
     for old in out_dir.glob(f"{tag}_*.jpg"):
         old.unlink()
     select = "+".join(f"eq(n\\,{i})" for i, _ in picks)
-    if kind in CROPS:
-        (rx, ry, rw, rh), width = CROPS[kind]
-        w, h = _video_size(clip)
-        sx, sy = w / 3440, h / 1440
-        x, y, cw, ch = int(rx * sx), int(ry * sy), int(rw * sx), int(rh * sy)
-        vf = f"select='{select}',crop={cw}:{ch}:{x}:{y},scale={width}:-1"
+    w, h = _video_size(clip)
+    sx, sy = w / 3440, h / 1440
+
+    def crop(r):
+        return f"crop={int(r[2] * sx)}:{int(r[3] * sy)}:{int(r[0] * sx)}:{int(r[1] * sy)}"
+
+    if kind == "sides":
+        fc = (f"[0:v:0]select='{select}',split[a][b];[a]{crop(SIDE_L)}[l];[b]{crop(SIDE_R)}[r];"
+              f"[l][r]hstack,scale=520:-1[out]")
+    elif kind in CROPS:
+        region, width = CROPS[kind]
+        fc = f"[0:v:0]select='{select}',{crop(region)},scale={width}:-1[out]"
     else:
-        vf = f"select='{select}',scale={FRAME_WIDTH}:-2"
+        fc = f"[0:v:0]select='{select}',scale={FRAME_WIDTH}:-2[out]"
     subprocess.run(
-        ["ffmpeg", "-v", "error", "-y", "-i", str(clip), "-map", "0:v:0", "-vf", vf,
+        ["ffmpeg", "-v", "error", "-y", "-i", str(clip), "-filter_complex", fc, "-map", "[out]",
          "-fps_mode", "passthrough", "-q:v", "3", str(out_dir / f"{tag}_%03d.jpg")],
         check=True,
     )

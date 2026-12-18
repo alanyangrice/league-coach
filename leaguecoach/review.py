@@ -26,7 +26,8 @@ EFFORT = os.environ.get("LEAGUECOACH_EFFORT", "high")
 
 # Frame schedules, in seconds relative to the death (the clip runs from -45 to +2).
 TEAM_FULL = frames.schedule(-45, 1, coarse_step=5, fine_from=-10, fine_step=0.5)
-TEAM_MINIMAP = [-40, -30, -20, -15, -10, -6, -3, 0]
+TEAM_MINIMAP = frames.schedule(-44, 1, coarse_step=2, fine_from=-10, fine_step=1)  # a minimap "video"
+TEAM_SIDES = [-20, -10, -5, 0]
 TEAM_HUD = [-20, -12, -8, -6, -4, -2, -1, 0]
 ALL_FULL = frames.schedule(-45, 1, coarse_step=10, fine_from=-8, fine_step=1)
 
@@ -84,6 +85,13 @@ their champion panel. This is what they could have known. In the panel close-ups
 mana, the four abilities (a number over a dark icon is seconds of cooldown left; a bright icon \
 is ready; the small number under an icon is its rank, and rank 0 means not learned yet) and the \
 two summoner spells. Use them to say exactly what was up and what was down at each moment.
+The minimap sequence (every 2 s, then every second for the last 10 s) shows how the map moved: \
+who was visible, who went missing and where they came from.
+The scoreboard side-panel close-ups show every player's level, HP, ult and summoner spells (a \
+dark or swept icon is on cooldown) and respawn timers; blue team is on the left, red on the right. \
+Your teammates' ults and summoners count as information you had, since you can see them in a \
+real game. Enemy ult and summoner cooldowns are hindsight: in a real game you only know them if \
+you saw them used in the clip, so only then may they affect the verdict.
 3. NO-FOG frames of the same moments, showing every unit. This is hindsight.
 
 Judge the death only on what the student could see or reasonably infer (team-vision frames, \
@@ -103,19 +111,24 @@ def _img(path: Path) -> dict:
 
 
 def build_content(sheet: str, team: list[frames.Frame], minimap: list[frames.Frame],
-                  allv: list[frames.Frame], hud: list[frames.Frame] = ()) -> list[dict]:
+                  allv: list[frames.Frame], hud: list[frames.Frame] = (),
+                  sides: list[frames.Frame] = ()) -> list[dict]:
     c: list[dict] = [{"type": "text", "text": "DATA SHEET\n" + sheet}]
     c.append({"type": "text", "text": "\n=== TEAM-VISION FRAMES (what you could see) ==="})
     for f in team:
         c.append({"type": "text", "text": f"[TEAM VISION] t = {f.t_rel:+.1f}s (game {datasheet.mmss(f.game_s)})"})
         c.append(_img(f.path))
-    c.append({"type": "text", "text": "\n=== TEAM-VISION MINIMAP CLOSE-UPS ==="})
+    c.append({"type": "text", "text": "\n=== TEAM-VISION MINIMAP SEQUENCE ==="})
     for f in minimap:
-        c.append({"type": "text", "text": f"[TEAM VISION MINIMAP] t = {f.t_rel:+.1f}s"})
+        c.append({"type": "text", "text": f"[MINIMAP] t = {f.t_rel:+.1f}s"})
         c.append(_img(f.path))
     c.append({"type": "text", "text": "\n=== YOUR CHAMPION PANEL CLOSE-UPS (HP, cooldowns, summoner spells) ==="})
     for f in hud:
         c.append({"type": "text", "text": f"[YOUR PANEL] t = {f.t_rel:+.1f}s"})
+        c.append(_img(f.path))
+    c.append({"type": "text", "text": "\n=== SCOREBOARD SIDE PANELS (left = blue team, right = red team) ==="})
+    for f in sides:
+        c.append({"type": "text", "text": f"[SIDE PANELS] t = {f.t_rel:+.1f}s"})
         c.append(_img(f.path))
     c.append({"type": "text", "text": "\n=== NO-FOG FRAMES (hindsight only, not for the verdict) ==="})
     for f in allv:
@@ -221,15 +234,16 @@ def review_match(s: config.Settings, match_dir: Path, only: int | None = None, d
         team_clip, all_clip = _clip(d, "team", match_dir), _clip(d, "all", match_dir)
         start = d["clip_start_s"]
         team = frames.extract(team_clip, start, d["time_s"], TEAM_FULL, work)
-        mini = frames.extract(team_clip, start, d["time_s"], TEAM_MINIMAP, work, kind="minimap")
+        mini = frames.extract(team_clip, start, d["time_s"], TEAM_MINIMAP, work, kind="minimap_seq")
+        sides = frames.extract(team_clip, start, d["time_s"], TEAM_SIDES, work, kind="sides")
         hud = frames.extract(team_clip, start, d["time_s"], TEAM_HUD, work, kind="hud")
         allv = frames.extract(all_clip, start, d["time_s"], ALL_FULL, work)
         sheet = datasheet.build(match, timeline, me["participantId"], d["time_s"], s.clips_dir / "_cache")
-        content = build_content(sheet, team, mini, allv, hud)
+        content = build_content(sheet, team, mini, allv, hud, sides)
         (match_dir / f"{tag}_prompt.txt").write_text(
             SYSTEM + "\n\n" + "\n".join(b["text"] if b["type"] == "text" else "<image>" for b in content),
             encoding="utf-8")
-        print(f"  {len(team)} team frames, {len(mini)} minimap + {len(hud)} panel close-ups, {len(allv)} no-fog frames")
+        print(f"  {len(team)} team frames, {len(mini)} minimap, {len(hud)} panel, {len(sides)} side-panel close-ups, {len(allv)} no-fog frames")
         if dry_run:
             continue
         print(f"  asking {MODEL}...")
