@@ -9,15 +9,12 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-# Minimap position in a 3440x1440 recording (bottom-right corner of the HUD).
-MINIMAP = (3085, 1080, 340, 340)  # x, y, w, h at the recording's native size
-# Your champion's panel (bottom-left): portrait, HP/mana, stats, abilities with cooldown numbers,
-# summoner spells. At 1568 px wide these digits are ~8 px tall, so we also send this crop at 2x.
-HUD = (0, 1115, 430, 165)
-# Scoreboard side panels (both teams): every player's level, HP, ult and summoner spells, and
-# respawn timers. Left = blue team, right = red team.
-SIDE_L, SIDE_R = (0, 170, 130, 700), (3310, 170, 130, 700)
-CROPS = {"minimap": (MINIMAP, 680), "minimap_seq": (MINIMAP, 480), "hud": (HUD, 860)}
+from . import layout
+
+# Where the minimap, your champion panel and the scoreboard side panels are depends on the
+# player's window size and HUD scale: leaguecoach/layout.py finds them per clip. Output widths:
+CROPS = {"minimap": ("minimap", 680), "minimap_seq": ("minimap", 480), "hud": ("hud", 860)}
+SIDES_WIDTH = 520
 FRAME_WIDTH = 1568
 
 
@@ -69,18 +66,18 @@ def extract(clip: Path, clip_start_s: float, death_s: float, rel_times: list[flo
     for old in out_dir.glob(f"{tag}_*.jpg"):
         old.unlink()
     select = "+".join(f"eq(n\\,{i})" for i, _ in picks)
-    w, h = _video_size(clip)
-    sx, sy = w / 3440, h / 1440
+    lay = layout.for_clip(clip) if kind in CROPS or kind == "sides" else None
 
     def crop(r):
-        return f"crop={int(r[2] * sx)}:{int(r[3] * sy)}:{int(r[0] * sx)}:{int(r[1] * sy)}"
+        x, y, w, h = r
+        return f"crop={w}:{h}:{x}:{y}"
 
     if kind == "sides":
-        fc = (f"[0:v:0]select='{select}',split[a][b];[a]{crop(SIDE_L)}[l];[b]{crop(SIDE_R)}[r];"
-              f"[l][r]hstack,scale=520:-1[out]")
+        fc = (f"[0:v:0]select='{select}',split[a][b];[a]{crop(lay.side_l)}[l];[b]{crop(lay.side_r)}[r];"
+              f"[l][r]hstack,scale={SIDES_WIDTH}:-1[out]")
     elif kind in CROPS:
         region, width = CROPS[kind]
-        fc = f"[0:v:0]select='{select}',{crop(region)},scale={width}:-1[out]"
+        fc = f"[0:v:0]select='{select}',{crop(getattr(lay, region))},scale={width}:-1[out]"
     else:
         fc = f"[0:v:0]select='{select}',scale={FRAME_WIDTH}:-2[out]"
     subprocess.run(

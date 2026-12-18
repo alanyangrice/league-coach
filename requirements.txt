@@ -1,2 +1,4 @@
 requests>=2.32
 anthropic>=2.22
+numpy>=2.0
+pillow>=11.0
