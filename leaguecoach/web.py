@@ -70,13 +70,16 @@ def match_detail(d: Path) -> dict:
             clips = {Path(c).stem.rsplit("_", 1)[-1]: Path(c).name for c in clips}
         out.append({
             "index": x["index"], "time_s": x["time_s"], "killer": display_name(x["killer"]),
+            "killer_key": x["killer"], "assister_keys": list(x.get("assisters", [])),
             "assisters": [display_name(a) for a in x.get("assisters", [])],
+            "position": x.get("position"),
             "clip_start_s": x.get("clip_start_s"),
             "clips": {k: Path(v).name for k, v in clips.items() if v},
             "review": _read(d / f"death_{x['index']:02d}_review.json"),
             "notes": notes.get(str(x["index"]), {}),
         })
-    return {"match_id": info["match_id"], "champion": display_name(info["me"]["championName"]), "deaths": out}
+    return {"match_id": info["match_id"], "champion": display_name(info["me"]["championName"]),
+            "champion_key": info["me"]["championName"], "team_id": info["me"].get("teamId"), "deaths": out}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -98,8 +101,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(404)
         size = p.stat().st_size
         ctype = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
-        if p.suffix == ".webm":
-            ctype = "video/webm"
+        ctype = {".webm": "video/webm", ".js": "text/javascript", ".css": "text/css",
+                 ".html": "text/html; charset=utf-8", ".svg": "image/svg+xml"}.get(p.suffix, ctype)
         rng = self.headers.get("Range")
         start, end = 0, size - 1
         if rng and rng.startswith("bytes="):
@@ -113,6 +116,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Accept-Ranges", "bytes")
+        if p.suffix in (".html", ".js", ".css"):
+            self.send_header("Cache-Control", "no-cache")  # pick up page changes without a hard reload
         self.send_header("Content-Length", str(end - start + 1))
         self.end_headers()
         with p.open("rb") as f:
@@ -139,8 +144,8 @@ class Handler(BaseHTTPRequestHandler):
         parts = [p for p in path.split("/") if p]
         if not parts:
             return self._file(STATIC / "index.html")
-        if parts[0] == "static" and len(parts) == 2 and SAFE.match(parts[1]):
-            return self._file(STATIC / parts[1])
+        if parts[0] == "static" and 2 <= len(parts) <= 3 and all(SAFE.match(x) for x in parts[1:]):
+            return self._file(STATIC.joinpath(*parts[1:]))
         if parts[:2] == ["api", "matches"]:
             queue = _read(self.clips_dir / "_queue.json", {})
             ms = [m for d in self.clips_dir.iterdir() if d.is_dir() and (m := match_summary(d, queue))]
@@ -175,13 +180,20 @@ class Handler(BaseHTTPRequestHandler):
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--lan", action="store_true",
+                    help="Also serve to other devices on your home network (phone, tablet). Anyone on that network can open it.")
     ap.add_argument("--no-browser", action="store_true")
     args = ap.parse_args()
     s = config.load()
     Handler.clips_dir = s.clips_dir
     s.clips_dir.mkdir(parents=True, exist_ok=True)
-    srv = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    srv = ThreadingHTTPServer(("0.0.0.0" if args.lan else "127.0.0.1", args.port), Handler)
     url = f"http://127.0.0.1:{args.port}"
+    if args.lan:
+        import socket
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sk:
+            sk.connect(("8.8.8.8", 80))
+            print(f"On your phone or tablet (same Wi-Fi): http://{sk.getsockname()[0]}:{args.port}")
     print(f"League Coach review page: {url}  (Ctrl+C to stop)")
     if not args.no_browser:
         webbrowser.open(url)

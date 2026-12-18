@@ -2,291 +2,51 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0e13">
 <title>League Coach</title>
-<style>
-  :root {
-    --bg: #0f1216; --panel: #171b21; --panel2: #1e232b; --line: #2a303a;
-    --text: #e6e8eb; --muted: #9aa3ad; --faint: #6b7480;
-    --accent: #c8aa6e; --good: #5fb37e; --warn: #d9a441; --bad: #d8615a; --blue: #5b9bd5;
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  .app { display: grid; grid-template-columns: 290px 1fr; height: 100vh; }
-  aside { border-right: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
-  aside h1 { font-size: 15px; margin: 0; padding: 16px 16px 4px; letter-spacing: .02em; }
-  aside h1 span { color: var(--accent); }
-  .filters { padding: 8px 16px 12px; display: flex; gap: 8px; border-bottom: 1px solid var(--line); }
-  select, input, textarea, button { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; }
-  select { padding: 4px 6px; flex: 1; min-width: 0; }
-  .list { overflow-y: auto; flex: 1; }
-  .m { padding: 10px 16px; border-bottom: 1px solid var(--line); cursor: pointer; }
-  .m:hover { background: var(--panel2); }
-  .m.on { background: var(--panel2); box-shadow: inset 3px 0 0 var(--accent); }
-  .m .top { display: flex; justify-content: space-between; gap: 8px; }
-  .m .champ { font-weight: 600; }
-  .m .meta { color: var(--muted); font-size: 12px; }
-  .w { color: var(--good); } .l { color: var(--bad); }
-  .dots { display: flex; gap: 4px; margin-top: 4px; }
-  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--faint); }
-  .dot.avoidable { background: var(--bad); } .dot.partly { background: var(--warn); } .dot.unavoidable { background: var(--good); }
-  main { overflow-y: auto; min-width: 0; }
-  .empty { color: var(--muted); padding: 48px; }
-  header.mh { padding: 16px 24px 0; }
-  header.mh h2 { margin: 0; font-size: 18px; }
-  header.mh .meta { color: var(--muted); }
-  .tabs { display: flex; gap: 6px; padding: 12px 24px; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
-  .tab { padding: 6px 12px; border-radius: 6px; cursor: pointer; background: var(--panel); border: 1px solid var(--line); display: flex; gap: 8px; align-items: center; }
-  .tab.on { border-color: var(--accent); }
-  .grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr); gap: 20px; padding: 20px 24px 40px; }
-  @media (max-width: 1100px) { .grid { grid-template-columns: 1fr; } }
-  .video { background: #000; border-radius: 8px; overflow: hidden; position: relative; }
-  video { width: 100%; display: block; aspect-ratio: 3440/1440; }
-  .badge { position: absolute; top: 10px; left: 10px; background: rgba(0,0,0,.7); padding: 3px 8px; border-radius: 4px; font-size: 12px; font-weight: 600; }
-  .badge.all { color: var(--warn); }
-  .controls { display: flex; gap: 8px; margin: 10px 0; flex-wrap: wrap; align-items: center; }
-  button { padding: 6px 12px; cursor: pointer; }
-  button:hover { border-color: var(--muted); }
-  button.on { border-color: var(--accent); color: var(--accent); }
-  .seg { display: inline-flex; }
-  .seg button { border-radius: 0; } .seg button:first-child { border-radius: 6px 0 0 6px; } .seg button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
-  .hint { color: var(--faint); font-size: 12px; margin-left: auto; }
-  .bar { position: relative; height: 22px; background: var(--panel); border-radius: 4px; cursor: pointer; margin-bottom: 4px; }
-  .bar .fill { position: absolute; top: 0; bottom: 0; left: 0; background: #2b3440; border-radius: 4px; }
-  .bar .mk { position: absolute; top: 3px; bottom: 3px; width: 3px; border-radius: 2px; background: var(--blue); transform: translateX(-1px); }
-  .bar .mk.death { background: var(--bad); width: 4px; }
-  .bar .mk.decision { background: var(--accent); width: 4px; }
-  .legend { color: var(--faint); font-size: 12px; display: flex; gap: 14px; }
-  .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin-bottom: 14px; }
-  .card h3 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; }
-  .verdict { font-size: 16px; font-weight: 600; }
-  .pill { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; }
-  .pill.avoidable { background: rgba(216,97,90,.15); color: var(--bad); }
-  .pill.partly { background: rgba(217,164,65,.15); color: var(--warn); }
-  .pill.unavoidable { background: rgba(95,179,126,.15); color: var(--good); }
-  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
-  .chip { background: var(--panel2); border: 1px solid var(--line); padding: 1px 8px; border-radius: 10px; font-size: 12px; color: var(--muted); }
-  .seq { list-style: none; margin: 0; padding: 0; }
-  .seq li { display: grid; grid-template-columns: 52px 1fr; gap: 8px; padding: 5px 6px; border-radius: 5px; cursor: pointer; }
-  .seq li:hover { background: var(--panel2); }
-  .seq li.now { background: var(--panel2); box-shadow: inset 2px 0 0 var(--blue); }
-  .seq .t { color: var(--blue); font-variant-numeric: tabular-nums; font-weight: 600; }
-  .better { border-left: 3px solid var(--accent); padding-left: 10px; margin-top: 8px; }
-  .hind { color: var(--muted); }
-  .notes textarea { width: 100%; min-height: 110px; padding: 8px; resize: vertical; }
-  .notes input { width: 100%; padding: 6px 8px; margin: 8px 0; }
-  .row { display: flex; gap: 8px; align-items: center; }
-  .saved { color: var(--faint); font-size: 12px; margin-left: auto; }
-  .none { color: var(--muted); }
-</style>
+<link rel="stylesheet" href="/static/css/tokens.css">
+<link rel="stylesheet" href="/static/css/base.css">
+<link rel="stylesheet" href="/static/css/layout.css">
+<link rel="stylesheet" href="/static/css/components.css">
+<script type="module" src="/static/js/main.js"></script>
 </head>
 <body>
-<div class="app">
-  <aside>
-    <h1>League <span>Coach</span></h1>
+<div class="app" id="app">
+  <header class="topbar">
+    <button class="ghost" id="openDrawer" aria-label="Show games" aria-controls="sidebar" aria-expanded="false">☰</button>
+    <span class="title" id="topTitle">League Coach</span>
+  </header>
+
+  <aside class="sidebar" id="sidebar" aria-label="Games">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">LC</div>
+      <h1>League <span>Coach</span></h1>
+      <button class="ghost close" id="closeDrawer" aria-label="Close">✕</button>
+    </div>
     <div class="filters">
-      <select id="fVerdict" title="Filter by verdict">
+      <label class="sr-only" for="fVerdict">Verdict</label>
+      <select id="fVerdict">
         <option value="">All verdicts</option>
         <option value="avoidable">Has avoidable</option>
         <option value="partly avoidable">Has partly avoidable</option>
         <option value="unavoidable">Has unavoidable</option>
         <option value="unreviewed">Not reviewed yet</option>
       </select>
-      <select id="fTag" title="Filter by your tags"><option value="">All tags</option></select>
+      <label class="sr-only" for="fTag">Tag</label>
+      <select id="fTag"><option value="">All tags</option></select>
     </div>
-    <div class="list" id="list"></div>
+    <div class="list-head small faint"><span id="listCount"></span><span>newest first</span></div>
+    <nav class="list" id="list"></nav>
   </aside>
-  <main id="main"><div class="empty">Loading…</div></main>
+  <div class="scrim" id="scrim"></div>
+
+  <main class="main" id="main">
+    <div class="main-inner" id="mainInner">
+      <div class="skeleton" style="height:56px;width:320px"></div>
+      <div class="skeleton" style="height:320px;margin-top:24px"></div>
+    </div>
+  </main>
 </div>
-
-<script>
-const $ = (s, el = document) => el.querySelector(s);
-const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const mmss = t => { t = Math.max(0, Math.round(t)); return `${String(Math.floor(t/60)).padStart(2,"0")}:${String(t%60).padStart(2,"0")}`; };
-const vclass = v => v === "avoidable" ? "avoidable" : v === "partly avoidable" ? "partly" : v === "unavoidable" ? "unavoidable" : "";
-const QUEUES = {420: "Ranked Solo", 440: "Ranked Flex", 400: "Normal Draft", 430: "Normal Blind", 490: "Quickplay"};
-
-let matches = [], cur = null, death = null, view = "team";
-
-async function loadMatches() {
-  matches = await (await fetch("/api/matches")).json();
-  const tags = [...new Set(matches.flatMap(m => m.tags))].sort();
-  const fTag = $("#fTag"), keep = fTag.value;
-  fTag.innerHTML = `<option value="">All tags</option>` + tags.map(t => `<option>${esc(t)}</option>`).join("");
-  fTag.value = keep;
-  renderList();
-  const want = location.hash.slice(1).split("/");
-  if (!cur && matches.length) openMatch(want[0] && matches.some(m => m.match_id === want[0]) ? want[0] : matches[0].match_id, +want[1] || 1);
-  if (!matches.length) $("#main").innerHTML = `<div class="empty">No captured games yet. Run <code>python -m leaguecoach.batch</code> with the League client open.</div>`;
-}
-
-function renderList() {
-  const fv = $("#fVerdict").value, ft = $("#fTag").value;
-  const shown = matches.filter(m =>
-    (!fv || (fv === "unreviewed" ? m.reviewed < m.deaths : m.verdicts.includes(fv))) && (!ft || m.tags.includes(ft)));
-  $("#list").innerHTML = shown.map(m => `
-    <div class="m ${cur && cur.match_id === m.match_id ? "on" : ""}" data-id="${esc(m.match_id)}">
-      <div class="top"><span class="champ">${esc(m.champion)}</span>
-        <span class="${m.win ? "w" : "l"}">${m.win ? "Win" : "Loss"} · ${esc(m.kda)}</span></div>
-      <div class="meta">${esc(m.played)} · ${esc(QUEUES[m.queue_id] || "Queue " + m.queue_id)} · ${mmss(m.duration || 0)}</div>
-      <div class="dots">${m.verdicts.map(v => `<span class="dot ${vclass(v)}" title="${esc(v || "not reviewed")}"></span>`).join("")
-        || `<span class="meta">no deaths</span>`}</div>
-    </div>`).join("") || `<div class="empty">Nothing matches.</div>`;
-  for (const el of document.querySelectorAll(".m")) el.onclick = () => openMatch(el.dataset.id, 1);
-}
-
-async function openMatch(id, deathIndex) {
-  cur = await (await fetch(`/api/match/${encodeURIComponent(id)}`)).json();
-  cur.summary = matches.find(m => m.match_id === id);
-  renderList();
-  if (!cur.deaths.length) {
-    $("#main").innerHTML = `<header class="mh"><h2>${esc(cur.champion)}</h2></header><div class="empty">No deaths in this game.</div>`;
-    return;
-  }
-  openDeath(cur.deaths.find(d => d.index === deathIndex) ? deathIndex : 1);
-}
-
-function openDeath(i) {
-  death = cur.deaths.find(d => d.index === i);
-  history.replaceState(null, "", `#${cur.match_id}/${i}`);
-  const s = cur.summary || {}, r = death.review;
-  const deathAt = death.time_s - death.clip_start_s;   // seconds into the clip
-  $("#main").innerHTML = `
-    <header class="mh">
-      <h2>${esc(cur.champion)} <span class="${s.win ? "w" : "l"}">${s.win ? "Win" : "Loss"}</span> · ${esc(s.kda || "")}</h2>
-      <div class="meta">${esc(cur.match_id)} · ${esc(s.played || "")} · patch ${esc(s.patch || "")}</div>
-    </header>
-    <div class="tabs">${cur.deaths.map(d => `
-      <div class="tab ${d.index === i ? "on" : ""}" data-i="${d.index}">Death ${d.index} · ${mmss(d.time_s)}
-        ${d.review ? `<span class="pill ${vclass(d.review.verdict)}">${esc(d.review.verdict)}</span>` : `<span class="chip">not reviewed</span>`}</div>`).join("")}
-    </div>
-    <div class="grid">
-      <section>
-        <div class="video"><video id="vid" controls preload="auto"></video><div class="badge" id="badge"></div></div>
-        <div class="controls">
-          <div class="seg"><button id="vTeam">Your vision</button><button id="vAll">No fog</button></div>
-          <button id="jump">Jump to 5 s before death</button>
-          <button id="slow">0.5×</button>
-          <span class="hint">Space play · ←/→ 2 s · V switch view</span>
-        </div>
-        <div class="bar" id="bar"><div class="fill" id="fill"></div></div>
-        <div class="legend"><span><i style="background:var(--blue)"></i>review moments</span>
-          <span><i style="background:var(--accent)"></i>key decision</span><span><i style="background:var(--bad)"></i>death</span></div>
-        <div class="card notes" style="margin-top:16px">
-          <h3>Your notes</h3>
-          <div class="row">
-            <span class="meta">The verdict:</span>
-            <div class="seg" id="agree">
-              <button data-v="agree">Agree</button><button data-v="unsure">Unsure</button><button data-v="disagree">Disagree</button>
-            </div>
-            <span class="saved" id="saved"></span>
-          </div>
-          <input id="tags" placeholder="Tags, comma separated (e.g. overextended, no vision, tilt)">
-          <textarea id="note" placeholder="What were you thinking? What would you do differently?"></textarea>
-          <div class="row" style="margin-top:8px"><button id="save">Save</button></div>
-        </div>
-      </section>
-      <section id="review"></section>
-    </div>`;
-  for (const el of document.querySelectorAll(".tab")) el.onclick = () => openDeath(+el.dataset.i);
-
-  const vid = $("#vid");
-  const setView = (v, keepTime = true) => {
-    const file = death.clips[v];
-    if (!file) return;
-    const t = keepTime ? vid.currentTime : Math.max(0, deathAt - 12), playing = !vid.paused, rate = vid.playbackRate;
-    view = v;
-    vid.src = `/clips/${encodeURIComponent(cur.match_id)}/${encodeURIComponent(file)}`;
-    vid.addEventListener("loadedmetadata", () => { vid.currentTime = t; vid.playbackRate = rate; if (playing) vid.play(); }, {once: true});
-    $("#vTeam").classList.toggle("on", v === "team"); $("#vAll").classList.toggle("on", v === "all");
-    const b = $("#badge"); b.textContent = v === "team" ? "YOUR TEAM'S VISION" : "NO FOG (hindsight)"; b.className = "badge " + v;
-  };
-  $("#vTeam").onclick = () => setView("team"); $("#vAll").onclick = () => setView("all");
-  $("#jump").onclick = () => { vid.currentTime = Math.max(0, deathAt - 5); vid.play(); };
-  $("#slow").onclick = e => { vid.playbackRate = vid.playbackRate === 1 ? 0.5 : 1; e.target.classList.toggle("on", vid.playbackRate !== 1); };
-  setView(death.clips[view] ? view : "team", false);
-
-  // Marker bar: review moments, the key decision, the death.
-  const bar = $("#bar"), clipLen = () => vid.duration || (deathAt + 2);
-  const mk = (t, cls, title) => { const m = document.createElement("div"); m.className = "mk " + cls; m.title = title;
-    m.style.left = `${100 * (deathAt + t) / clipLen()}%`; m.dataset.t = t; bar.appendChild(m); };
-  const drawMarks = () => { bar.querySelectorAll(".mk").forEach(m => m.remove());
-    (r?.sequence || []).forEach(s => mk(s.t, "", `${s.t}s: ${s.event}`));
-    if (r?.decision_point) mk(r.decision_point.t, "decision", "key decision");
-    mk(0, "death", "death"); };
-  vid.addEventListener("loadedmetadata", drawMarks); drawMarks();
-  bar.onclick = e => { const rect = bar.getBoundingClientRect(); vid.currentTime = clipLen() * (e.clientX - rect.left) / rect.width; };
-  vid.ontimeupdate = () => {
-    $("#fill").style.width = `${100 * vid.currentTime / clipLen()}%`;
-    const rel = vid.currentTime - deathAt;
-    let best = -1; (r?.sequence || []).forEach((s, k) => { if (s.t <= rel + 0.3) best = k; });
-    document.querySelectorAll(".seq li").forEach((li, k) => li.classList.toggle("now", k === best));
-  };
-
-  renderReview(r, deathAt);
-  renderNotes();
-}
-
-function renderReview(r, deathAt) {
-  const el = $("#review");
-  if (!r) { el.innerHTML = `<div class="card"><h3>Review</h3><p class="none">Not reviewed yet. Run <code>python -m leaguecoach.review --match ${esc(cur.match_id)}</code>.</p></div>`; return; }
-  const dp = r.decision_point;
-  el.innerHTML = `
-    <div class="card">
-      <div class="verdict"><span class="pill ${vclass(r.verdict)}">${esc(r.verdict)}</span> <span class="meta">${esc(r.confidence)} confidence</span></div>
-      <p>${esc(r.headline)}</p>
-      <div class="chips">${r.causes.map(c => `<span class="chip">${esc(c)}</span>`).join("")}</div>
-      <div class="meta" style="margin-top:8px">Killed by ${esc(death.killer)}${death.assisters.length ? " with " + esc(death.assisters.join(", ")) : ""}</div>
-    </div>
-    <div class="card"><h3>What happened</h3><ul class="seq">${r.sequence.map(s =>
-      `<li data-t="${s.t}"><span class="t">${s.t > 0 ? "+" : ""}${Math.round(s.t)}s</span><span>${esc(s.event)}</span></li>`).join("")}</ul></div>
-    <div class="card"><h3>The decision that mattered · ${dp.t > 0 ? "+" : ""}${Math.round(dp.t)}s</h3>
-      <div><b>You:</b> ${esc(dp.what_you_did)}</div>
-      <div class="better"><b>Better:</b> ${esc(dp.better_option)}</div>
-      <button style="margin-top:10px" id="toDecision">Watch this moment</button></div>
-    <div class="card"><h3>What you could see</h3><div>${esc(r.what_you_could_see)}</div></div>
-    <div class="card"><h3>Take into the next game</h3><div>${esc(r.lesson)}</div></div>
-    <div class="card"><h3>Hindsight · no-fog view, not part of the verdict</h3><div class="hind">${esc(r.hindsight)}</div></div>
-    ${r.uncertain ? `<div class="card"><h3>Not sure about</h3><div class="hind">${esc(r.uncertain)}</div></div>` : ""}`;
-  const vid = $("#vid");
-  for (const li of el.querySelectorAll(".seq li")) li.onclick = () => { vid.currentTime = Math.max(0, deathAt + +li.dataset.t - 2); vid.play(); };
-  $("#toDecision").onclick = () => { vid.currentTime = Math.max(0, deathAt + dp.t - 3); vid.play(); };
-}
-
-function renderNotes() {
-  const n = death.notes || {};
-  let agree = n.agree || null;
-  $("#tags").value = (n.tags || []).join(", ");
-  $("#note").value = n.note || "";
-  $("#saved").textContent = n.updated ? "Saved " + n.updated.replace("T", " ") : "";
-  const paint = () => document.querySelectorAll("#agree button").forEach(b => b.classList.toggle("on", b.dataset.v === agree));
-  paint();
-  const save = async () => {
-    const body = {note: $("#note").value, tags: $("#tags").value.split(","), agree};
-    const res = await fetch(`/api/notes/${encodeURIComponent(cur.match_id)}/${death.index}`,
-      {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
-    death.notes = await res.json();
-    $("#saved").textContent = "Saved " + death.notes.updated.replace("T", " ");
-    loadMatches();
-  };
-  document.querySelectorAll("#agree button").forEach(b => b.onclick = () => { agree = agree === b.dataset.v ? null : b.dataset.v; paint(); save(); });
-  $("#save").onclick = save;
-  $("#note").onblur = save; $("#tags").onchange = save;
-}
-
-document.addEventListener("keydown", e => {
-  if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
-  const vid = $("#vid"); if (!vid) return;
-  if (e.key === " ") { e.preventDefault(); vid.paused ? vid.play() : vid.pause(); }
-  else if (e.key === "ArrowLeft") vid.currentTime = Math.max(0, vid.currentTime - 2);
-  else if (e.key === "ArrowRight") vid.currentTime += 2;
-  else if (e.key.toLowerCase() === "v") (view === "team" ? $("#vAll") : $("#vTeam")).click();
-});
-$("#fVerdict").onchange = renderList; $("#fTag").onchange = renderList;
-loadMatches();
-setInterval(() => { if (!document.hidden) fetch("/api/matches").then(r => r.json()).then(m => {
-  if (JSON.stringify(m.map(x => [x.match_id, x.reviewed])) !== JSON.stringify(matches.map(x => [x.match_id, x.reviewed]))) loadMatches(); }); }, 30000);
-</script>
 </body>
 </html>

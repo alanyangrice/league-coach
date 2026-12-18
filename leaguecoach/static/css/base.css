@@ -1,0 +1,49 @@
+/* Resets, typography and form controls. */
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: var(--fs-md)/1.55 var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3, h4 { font-family: var(--font-display); line-height: 1.25; margin: 0; }
+p { margin: 0; }
+code { font: .9em ui-monospace, "Cascadia Code", Consolas, monospace; background: var(--surface-3); padding: 1px 5px; border-radius: 4px; }
+img { display: block; max-width: 100%; }
+
+button, input, select, textarea {
+  font: inherit; color: inherit; background: var(--surface-2);
+  border: 1px solid var(--line); border-radius: var(--radius-sm);
+}
+button {
+  min-height: var(--tap); padding: 0 var(--s3); cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--s2);
+  white-space: nowrap; transition: border-color .15s, background .15s, color .15s;
+}
+button:hover { border-color: var(--line-strong); background: var(--surface-3); }
+button[aria-pressed="true"], button.on { border-color: var(--gold); color: var(--gold); background: var(--gold-soft); }
+button.ghost { background: transparent; border-color: transparent; }
+button.ghost:hover { background: var(--surface-3); }
+select { min-height: var(--tap); padding: 0 var(--s2); }
+input, textarea { padding: var(--s2) var(--s3); width: 100%; }
+textarea { resize: vertical; min-height: 120px; line-height: 1.5; }
+input::placeholder, textarea::placeholder { color: var(--text-3); }
+
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+input:focus-visible, textarea:focus-visible, select:focus-visible { outline-offset: 0; border-color: var(--gold); }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--surface-3); border-radius: 10px; border: 2px solid var(--bg); }
+::-webkit-scrollbar-track { background: transparent; }
+
+.muted { color: var(--text-2); }
+.faint { color: var(--text-3); }
+.small { font-size: var(--fs-sm); }
+.tnum { font-variant-numeric: tabular-nums; }
+.win { color: var(--green); }
+.loss { color: var(--red); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}
