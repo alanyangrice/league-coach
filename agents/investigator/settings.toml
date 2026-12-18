@@ -1,5 +1,5 @@
 # The investigator re-reviews flagged deaths with tools. It reuses agents/review for the coaching
-# method, the answer format, the role file and student.md, and adds system.md from this folder.
+# method, the answer format, the role file and the level file, and adds system.md from this folder.
 
 [model]
 name = "claude-opus-5-5"   # LEAGUECOACH_MODEL overrides this

@@ -26,7 +26,7 @@ import tomllib
 from pathlib import Path
 
 from . import config, datasheet, frames, povs
-from .review import AGENTS_DIR, Agent, _clip, _load_raw, to_markdown
+from .review import AGENTS_DIR, Agent, _clip, _load_raw, rank_line, student_rank, to_markdown
 
 INVESTIGATOR = AGENTS_DIR / "investigator"
 FAIR = ["my_team_view", "my_minimap", "my_panel", "scoreboard", "visible_event"]
@@ -49,7 +49,8 @@ class Investigation:
         self.tag = f"death_{death_index:02d}"
         self.parts = {p["participantId"]: p for p in self.match["info"]["participants"]}
         mine = self.parts[self.me["participantId"]]
-        self.review_agent = Agent(None, mine.get("teamPosition"))
+        self.rank = student_rank(s, match_dir, self.match, mine)
+        self.review_agent = Agent(None, mine.get("teamPosition"), self.rank)
         cfg = tomllib.loads((INVESTIGATOR / "settings.toml").read_text(encoding="utf-8"))
         self.cfg = cfg
         self.model = os.environ.get("LEAGUECOACH_MODEL") or cfg["model"]["name"]
@@ -214,7 +215,7 @@ class Investigation:
         st = self.cfg["start"]
         team_clip = _clip(self.death, "team", self.dir)
         start, t = self.death["clip_start_s"], self.death["time_s"]
-        sheet = datasheet.build(self.match, self.timeline, self.me["participantId"], t, self.s.clips_dir / "_cache")
+        sheet = rank_line(self.rank) + datasheet.build(self.match, self.timeline, self.me["participantId"], t, self.s.clips_dir / "_cache")
         triage = json.loads((self.dir / f"{self.tag}_triage.json").read_text())
         triage.pop("usage", None)
         c: list[dict] = [{"type": "text", "text": "DATA SHEET\n" + sheet},
@@ -319,7 +320,8 @@ def investigate_death(s: config.Settings, match_dir: Path, index: int) -> dict:
     print(f"{tag}: investigating with {inv.model}, views: {', '.join(inv.views())}")
     r = inv.run()
     u = r.pop("_usage")
-    usage = {**u, "agent": "investigator", "role": inv.review_agent.role,
+    usage = {**u, "agent": "investigator", "role": inv.review_agent.role, "rank": inv.rank,
+             "level": inv.review_agent.level,
              "prompt_version": inv.review_agent.version, "tool_calls": inv.calls}
     from datetime import datetime
     out = {**r, "mode": "investigated", "investigated_at": datetime.now().isoformat(timespec="seconds"),

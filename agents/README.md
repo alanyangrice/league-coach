@@ -14,17 +14,19 @@ so it is easy to read, change and compare.
 | --- | --- |
 | `system.md` | The coaching method: the review procedure, the fog rule, the verdict rules |
 | `roles/<role>.md` | What to check for each role (top, jungle, mid, bot, support), picked from the match's `teamPosition` |
-| `student.md` | Who the student is (main role, rank) and how to pitch the advice. Edit it when the rank changes |
+| `levels/<band>.md` | How to pitch the advice for the player's level, picked from their solo queue rank (Riot League-V4). `below_emerald.md` covers Iron to Platinum and unranked; Emerald and above get none yet. `[student] rank` in `settings.toml` overrides the rank |
 | `schema.json` | The exact shape of the answer |
 | `settings.toml` | Model, effort, and which frames and close-ups it is sent |
 
-The system prompt is `system.md`, then the role file, then `student.md`, joined with a blank line.
+The system prompt is `system.md`, then the role file, then the level file, joined with a blank line.
+Nothing is tied to one player: the role comes from the match and the level from the rank. The data sheet
+also starts with the player's rank.
 
 ## investigator/
 
 Runs only on deaths the first review flags (not high confidence, or a cause such as a gank or a
 teammate mistake that your own screen can't fully explain). It uses the review folder's method, role
-file, student file and answer format, plus:
+file, level file and answer format, plus:
 
 | File | What it is |
 | --- | --- |

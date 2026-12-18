@@ -26,6 +26,44 @@ DEFAULT_AGENT = AGENTS_DIR / "review"
 
 
 ROLE_FILES = {"TOP": "top", "JUNGLE": "jungle", "MIDDLE": "mid", "BOTTOM": "bot", "UTILITY": "support"}
+# Solo queue tier -> level file in agents/<agent>/levels/. Emerald and above have none yet.
+LEVEL_FILES = {t: "below_emerald" for t in ("IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "UNRANKED")}
+DIVISIONS = {"1": "I", "2": "II", "3": "III", "4": "IV"}
+
+
+def normalize_rank(text: str) -> str:
+    """ "Gold 4", "gold iv", "GOLD IV" -> "GOLD IV"; "unranked" -> "UNRANKED"."""
+    parts = text.strip().upper().split()
+    if len(parts) >= 2:
+        parts[1] = DIVISIONS.get(parts[1], parts[1])
+    return " ".join(parts[:2])
+
+
+def student_rank(s: config.Settings, match_dir: Path, match: dict, participant: dict,
+                 agent_dir: Path | None = None) -> str | None:
+    """The player's solo queue rank: the override in settings.toml, else the one saved with the
+    match, else looked up now from Riot's League-V4 API (and saved). None if it can't be found."""
+    import tomllib
+    folder = Path(agent_dir or os.environ.get("LEAGUECOACH_AGENT") or DEFAULT_AGENT)
+    cfg = tomllib.loads((folder / "settings.toml").read_text(encoding="utf-8"))
+    override = (cfg.get("student", {}).get("rank") or "").strip()
+    if override:
+        return normalize_rank(override)
+    info_p = match_dir / "deaths.json"
+    info = json.loads(info_p.read_text())
+    if info.get("rank"):
+        return info["rank"]
+    if not (s.riot_api_key and participant.get("puuid")):
+        return None
+    try:
+        from .riot_api import RiotAPI
+        rank = RiotAPI(s.riot_api_key, s.region).solo_rank(participant["puuid"], s.platform)
+    except Exception as e:  # no key, expired key, network: review without a level file
+        print(f"  could not look up the solo queue rank ({e.__class__.__name__}); no level file")
+        return None
+    info["rank"] = rank   # rank at review time; close to the rank the game was played at
+    info_p.write_text(json.dumps(info, indent=2))
+    return rank
 
 
 def lesson_text(lesson) -> str:
@@ -33,13 +71,20 @@ def lesson_text(lesson) -> str:
     return f"When {lesson['trigger'].rstrip('.')}: {lesson['action']}" if isinstance(lesson, dict) else str(lesson)
 
 
+def rank_line(rank: str | None) -> str:
+    if not rank:
+        return "Student's solo queue rank: unknown\n"
+    tier, _, div = rank.partition(" ")
+    return f"Student's solo queue rank: {tier.title()} {div}".rstrip() + "\n"
+
+
 class Agent:
     """One agent's instructions, output schema and settings, read from its folder under agents/ (see agents/README.md).
 
     The system prompt is system.md, then roles/<role>.md for the player's position (if any),
-    then student.md (who the player is, and how to pitch the advice)."""
+    then levels/<band>.md for the player's solo queue rank (if there is one for that rank)."""
 
-    def __init__(self, folder: Path | None = None, position: str | None = None):
+    def __init__(self, folder: Path | None = None, position: str | None = None, rank: str | None = None):
         import hashlib
         import tomllib
         self.dir = Path(folder or os.environ.get("LEAGUECOACH_AGENT") or DEFAULT_AGENT)
@@ -50,8 +95,13 @@ class Agent:
             parts.append(role_file.read_text(encoding="utf-8").strip())
         else:
             self.role = None
-        if (self.dir / "student.md").exists():
-            parts.append((self.dir / "student.md").read_text(encoding="utf-8").strip())
+        self.rank = rank
+        self.level = LEVEL_FILES.get((rank or "").split(" ")[0]) if rank else None
+        level_file = self.dir / "levels" / f"{self.level}.md"
+        if self.level and level_file.exists():
+            parts.append(level_file.read_text(encoding="utf-8").strip())
+        else:
+            self.level = None
         self.system = "\n\n".join(parts)
         self.schema = json.loads((self.dir / "schema.json").read_text(encoding="utf-8"))
         settings_text = (self.dir / "settings.toml").read_text(encoding="utf-8")
@@ -128,7 +178,7 @@ def call_claude(content: list[dict], P: Agent) -> tuple[dict, dict]:
     text = next(b.text for b in msg.content if b.type == "text")
     u = msg.usage
     usage = {"model": msg.model, "input_tokens": u.input_tokens, "output_tokens": u.output_tokens,
-             "agent": P.dir.name, "role": P.role, "prompt_version": P.version}
+             "agent": P.dir.name, "role": P.role, "rank": P.rank, "level": P.level, "prompt_version": P.version}
     return json.loads(text), usage
 
 
@@ -209,7 +259,9 @@ def review_match(s: config.Settings, match_dir: Path, only: int | None = None, d
     me = info["me"]
     work = match_dir / "frames"
     part = next((x for x in match["info"]["participants"] if x["participantId"] == me["participantId"]), {})
-    P = Agent(agent, part.get("teamPosition"))
+    rank = student_rank(s, match_dir, match, part, agent)
+    P = Agent(agent, part.get("teamPosition"), rank)
+    print(f"Agent {P.dir.name}: role {P.role or 'none'}, rank {rank or 'unknown'}, level {P.level or 'none'}")
     T = P.times
     done = 0
     for d in info["deaths"]:
@@ -226,7 +278,7 @@ def review_match(s: config.Settings, match_dir: Path, only: int | None = None, d
         sides = frames.extract(team_clip, start, d["time_s"], T["team_sides"], work, kind="sides")
         hud = frames.extract(team_clip, start, d["time_s"], T["team_hud"], work, kind="hud")
         allv = frames.extract(all_clip, start, d["time_s"], T["all_full"], work)
-        sheet = datasheet.build(match, timeline, me["participantId"], d["time_s"], s.clips_dir / "_cache")
+        sheet = rank_line(rank) + datasheet.build(match, timeline, me["participantId"], d["time_s"], s.clips_dir / "_cache")
         content = build_content(sheet, team, mini, allv, hud, sides)
         (match_dir / f"{tag}_prompt.txt").write_text(
             P.system + "\n\n" + "\n".join(b["text"] if b["type"] == "text" else "<image>" for b in content),

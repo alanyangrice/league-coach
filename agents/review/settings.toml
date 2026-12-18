@@ -1,6 +1,11 @@
 # Settings for the death review. Change these instead of the Python code.
 # Times are seconds relative to the death; the clip runs from -45 to +2.
 
+[student]
+# Leave empty to use the player's solo queue rank from Riot (League-V4). Set it to override,
+# e.g. "Gold 4" or "unranked". The rank picks levels/<band>.md; Emerald and above have none yet.
+rank = ""
+
 [model]
 name = "claude-opus-5-5"   # LEAGUECOACH_MODEL overrides this
 effort = "high"            # low | medium | high | xhigh | max (LEAGUECOACH_EFFORT overrides)

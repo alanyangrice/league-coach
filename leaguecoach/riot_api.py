@@ -1,4 +1,4 @@
-"""Riot Games API (Account-V1, Match-V5) client and death extraction."""
+"""Riot Games API (Account-V1, Match-V5, League-V4) client and death extraction."""
 from __future__ import annotations
 
 import time
@@ -43,6 +43,17 @@ class RiotAPI:
 
     def timeline(self, match_id: str) -> dict:
         return self._get(f"/lol/match/v5/matches/{match_id}/timeline")
+
+    def solo_rank(self, puuid: str, platform: str) -> str:
+        """Solo queue rank such as "GOLD IV", or "UNRANKED". League-V4 lives on the platform host (e.g. na1)."""
+        r = self.session.get(f"https://{platform.lower()}.api.riotgames.com/lol/league/v4/entries/by-puuid/{puuid}",
+                             timeout=20)
+        r.raise_for_status()
+        solo = next((e for e in r.json() if e.get("queueType") == "RANKED_SOLO_5x5"), None)
+        if not solo:
+            return "UNRANKED"
+        tier = solo["tier"]
+        return tier if tier in ("MASTER", "GRANDMASTER", "CHALLENGER") else f"{tier} {solo['rank']}"
 
 
 @dataclass
