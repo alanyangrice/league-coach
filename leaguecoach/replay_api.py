@@ -100,7 +100,7 @@ class ReplayAPI:
 
     # ---- recording ----
     def record(self, start: float, end: float, out_dir: Path, fps: int,
-               follow_key: str | None = None, timeout_pad_s: float = 60) -> Path | None:
+               follow_key: str | None = None, fog_key: str | None = None, timeout_pad_s: float = 60) -> Path | None:
         """Record [start, end] game seconds in real time. Output size is the game window size.
 
         follow_key: the replay hotkey that selects your champion (1-5 blue, q-w-e-r-t red).
@@ -117,6 +117,9 @@ class ReplayAPI:
             keys.focus_league()
             keys.press("s")
             keys.press(follow_key)
+        if fog_key:  # F1 = blue team vision, F2 = red team vision, F3 = both
+            keys.focus_league()
+            keys.press(fog_key)
         self.post("/replay/recording", {
             "recording": True,
             "codec": "webm",

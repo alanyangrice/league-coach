@@ -120,11 +120,12 @@ def main() -> None:
     players = rp.live_players() or []
     my_live = next((p for p in players if p.get("championName", "").lower() == me["championName"].lower()
                     or p.get("rawChampionName", "").lower().endswith(me["championName"].lower())), {})
-    follow_key = None
+    follow_key = fog_key = None
     if my_live:
         team = [p for p in players if p.get("team") == my_live.get("team")]
         slot = team.index(my_live)
         follow_key = ("12345" if my_live.get("team") == "ORDER" else "qwert")[slot]
+        fog_key = "f1" if my_live.get("team") == "ORDER" else "f2"   # your team's vision only
     print(f"Camera follows {my_live.get('riotIdGameName')} ({my_live.get('championName')}) with key {follow_key!r}"
           if follow_key else "WARNING: could not find your champion in the replay; using directed camera")
     rp.set_view(fog_of_war=True)
@@ -135,7 +136,7 @@ def main() -> None:
         end = min(pb["length"], d.time_s + s.post_death_seconds)
         print(f"  death {d.index} at {fmt(d.time_s)} (killer {d.killer}) -> recording {fmt(start)}..{fmt(end)}")
         t0 = time.time()
-        clip = rp.record(start, end, out, s.fps, follow_key=follow_key)
+        clip = rp.record(start, end, out, s.fps, follow_key=follow_key, fog_key=fog_key)
         took = time.time() - t0
         final = None
         if clip:
