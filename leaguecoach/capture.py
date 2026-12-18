@@ -118,11 +118,15 @@ def main() -> None:
         (out / "replay_openapi.json").write_text(json.dumps(spec, indent=2))
 
     players = rp.live_players() or []
-    my_live = next((p for p in players if p.get("championName", "").lower() == me["championName"].lower()), {})
-    candidates = [my_live.get("riotIdGameName"), my_live.get("summonerName"),
-                  me.get("summonerName"), my_live.get("championName"), me["championName"]]
-    locked = rp.lock_camera_on(candidates)
-    print(f"Camera locked on: {locked!r}" if locked else "WARNING: could not lock camera on your champion")
+    my_live = next((p for p in players if p.get("championName", "").lower() == me["championName"].lower()
+                    or p.get("rawChampionName", "").lower().endswith(me["championName"].lower())), {})
+    follow_key = None
+    if my_live:
+        team = [p for p in players if p.get("team") == my_live.get("team")]
+        slot = team.index(my_live)
+        follow_key = ("12345" if my_live.get("team") == "ORDER" else "qwert")[slot]
+    print(f"Camera follows {my_live.get('riotIdGameName')} ({my_live.get('championName')}) with key {follow_key!r}"
+          if follow_key else "WARNING: could not find your champion in the replay; using directed camera")
     rp.set_view(fog_of_war=True)
 
     results = []
@@ -131,7 +135,7 @@ def main() -> None:
         end = min(pb["length"], d.time_s + s.post_death_seconds)
         print(f"  death {d.index} at {fmt(d.time_s)} (killer {d.killer}) -> recording {fmt(start)}..{fmt(end)}")
         t0 = time.time()
-        clip = rp.record(start, end, out, s.fps, lock_on=locked)
+        clip = rp.record(start, end, out, s.fps, follow_key=follow_key)
         took = time.time() - t0
         final = None
         if clip:
@@ -153,13 +157,13 @@ def main() -> None:
         "live_client_reachable": "error" not in (live or {}),
         "champion_kill_events": len(live_kills),
         "my_deaths_in_live_feed": [e["EventTime"] for e in live_kills
-                                   if e.get("VictimName") in {my_live.get("riotIdGameName"), my_live.get("summonerName"), me.get("summonerName")}],
+                                   if e.get("VictimName") in {my_live.get("riotIdGameName"), my_live.get("summonerName"), me.get("summonerName")} - {None}],
         "my_deaths_in_timeline": [d.time_s for d in deaths],
     }
     print(f"Live Client feed during replay: {probe}")
 
     (out / "deaths.json").write_text(json.dumps({
-        "match_id": match_id, "source": source, "me": me, "camera_locked_on": locked,
+        "match_id": match_id, "source": source, "me": me, "camera_follow_key": follow_key,
         "deaths": results, "live_client_probe": probe,
     }, indent=2))
     print(f"Done. Clips in {out}")

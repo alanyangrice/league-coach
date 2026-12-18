@@ -100,13 +100,23 @@ class ReplayAPI:
 
     # ---- recording ----
     def record(self, start: float, end: float, out_dir: Path, fps: int,
-               lock_on: str | None = None, timeout_pad_s: float = 60) -> Path | None:
-        """Record [start, end] game seconds in real time. Output size is the game window size."""
+               follow_key: str | None = None, timeout_pad_s: float = 60) -> Path | None:
+        """Record [start, end] game seconds in real time. Output size is the game window size.
+
+        follow_key: the replay hotkey that selects your champion (1-5 blue, q-w-e-r-t red).
+        The API's own camera lock is overridden by the directed camera, so instead we switch the
+        replay to manual camera (S) and re-press the player key a few times a second, which keeps
+        re-centring the camera on that champion.
+        """
+        from . import keys
         out_dir.mkdir(parents=True, exist_ok=True)
         before = set(out_dir.glob("*.webm"))
         self.seek(start, paused=True)
-        if lock_on:  # seeking can drop the camera lock
-            self.post("/replay/render", {"selectionName": lock_on, "cameraAttached": True})
+        if follow_key:
+            self.post("/replay/render", {"cameraMode": "top", "cameraAttached": False})
+            keys.focus_league()
+            keys.press("s")
+            keys.press(follow_key)
         self.post("/replay/recording", {
             "recording": True,
             "codec": "webm",
@@ -122,8 +132,16 @@ class ReplayAPI:
         self.play()
         deadline = time.time() + (end - start) * 4 + timeout_pad_s
         reported = None
+        last_poll = 0.0
         while time.time() < deadline:
-            time.sleep(1)
+            if follow_key:
+                keys.press(follow_key, hold=0.02)
+                time.sleep(0.13)
+            else:
+                time.sleep(1)
+            if time.time() - last_poll < 1:
+                continue
+            last_poll = time.time()
             rec = self.get("/replay/recording")
             reported = rec.get("path") or reported
             if not rec.get("recording"):
