@@ -21,88 +21,35 @@ from pathlib import Path
 
 from . import config, datasheet, frames
 
-MODEL = os.environ.get("LEAGUECOACH_MODEL", "claude-opus-5-5")
-EFFORT = os.environ.get("LEAGUECOACH_EFFORT", "high")
+PROMPTS_DIR = config.ROOT / "prompts"
 
-# Frame schedules, in seconds relative to the death (the clip runs from -45 to +2).
-TEAM_FULL = frames.schedule(-45, 1, coarse_step=5, fine_from=-10, fine_step=0.5)
-TEAM_MINIMAP = frames.schedule(-44, 1, coarse_step=2, fine_from=-10, fine_step=1)  # a minimap "video"
-TEAM_SIDES = [-20, -10, -5, 0]
-TEAM_HUD = [-20, -12, -8, -6, -4, -2, -1, 0]
-ALL_FULL = frames.schedule(-45, 1, coarse_step=10, fine_from=-8, fine_step=1)
 
-CAUSES = [
-    "positioning", "vision", "map awareness", "overextending", "bad trade", "fighting outnumbered",
-    "objective timing", "cooldown tracking", "enemy jungler gank", "chasing a kill", "late reaction",
-    "teammate mistake", "team fight execution", "greed", "other",
-]
+class Prompts:
+    """The review's prompt, schema and settings, read from a prompts/ folder (see prompts/README.md)."""
 
-SCHEMA = {
-    "type": "object",
-    "properties": {
-        "verdict": {"type": "string", "enum": ["avoidable", "partly avoidable", "unavoidable"]},
-        "headline": {"type": "string", "description": "One sentence: why you died."},
-        "causes": {"type": "array", "items": {"type": "string", "enum": CAUSES}},
-        "sequence": {
-            "type": "array",
-            "description": "What happened, in order. t is seconds relative to the death (negative = before).",
-            "items": {
-                "type": "object",
-                "properties": {"t": {"type": "number"}, "event": {"type": "string"}},
-                "required": ["t", "event"], "additionalProperties": False,
-            },
-        },
-        "what_you_could_see": {"type": "string",
-                               "description": "Threats visible to your team (team-vision frames + data) before the fight."},
-        "decision_point": {
-            "type": "object",
-            "properties": {
-                "t": {"type": "number"},
-                "what_you_did": {"type": "string"},
-                "better_option": {"type": "string"},
-            },
-            "required": ["t", "what_you_did", "better_option"], "additionalProperties": False,
-        },
-        "lesson": {"type": "string", "description": "One habit to take into the next game."},
-        "hindsight": {"type": "string",
-                      "description": "What the no-fog view adds: where hidden enemies really were. Not used for the verdict."},
-        "confidence": {"type": "string", "enum": ["low", "medium", "high"]},
-        "uncertain": {"type": "string", "description": "What the frames or data could not settle."},
-    },
-    "required": ["verdict", "headline", "causes", "sequence", "what_you_could_see", "decision_point",
-                 "lesson", "hindsight", "confidence", "uncertain"],
-    "additionalProperties": False,
-}
+    def __init__(self, folder: Path | None = None):
+        import hashlib
+        import tomllib
+        self.dir = Path(folder or os.environ.get("LEAGUECOACH_PROMPTS") or PROMPTS_DIR)
+        self.system = (self.dir / "review_system.md").read_text(encoding="utf-8").strip()
+        self.schema = json.loads((self.dir / "review_schema.json").read_text(encoding="utf-8"))
+        settings_text = (self.dir / "settings.toml").read_text(encoding="utf-8")
+        cfg = tomllib.loads(settings_text)
+        self.model = os.environ.get("LEAGUECOACH_MODEL") or cfg["model"]["name"]
+        self.effort = os.environ.get("LEAGUECOACH_EFFORT") or cfg["model"]["effort"]
+        self.max_tokens = int(cfg["model"].get("max_tokens", 32000))
+        self.times = {name: self._times(spec) for name, spec in cfg["frames"].items()}
+        h = hashlib.sha256()
+        for part in (self.system, json.dumps(self.schema, sort_keys=True), settings_text):
+            h.update(part.encode())
+        self.version = h.hexdigest()[:10]
 
-SYSTEM = """You are a League of Legends coach reviewing one death of your student's from a replay.
-
-You get three things:
-1. A data sheet from Riot's match timeline: exact levels, gold, items, who dealt the damage, and \
-map events around the death. Trust it for numbers.
-2. TEAM-VISION frames: the replay shown with only your student's team's vision, camera on their \
-champion, sparse early and dense in the final seconds, plus minimap close-ups and close-ups of \
-their champion panel. This is what they could have known. In the panel close-ups, read HP and \
-mana, the four abilities (a number over a dark icon is seconds of cooldown left; a bright icon \
-is ready; the small number under an icon is its rank, and rank 0 means not learned yet) and the \
-two summoner spells. Use them to say exactly what was up and what was down at each moment.
-The minimap sequence (every 2 s, then every second for the last 10 s) shows how the map moved: \
-who was visible, who went missing and where they came from.
-The scoreboard side-panel close-ups show every player's level, HP, ult and summoner spells (a \
-dark or swept icon is on cooldown) and respawn timers; blue team is on the left, red on the right. \
-Your teammates' ults and summoners count as information you had, since you can see them in a \
-real game. Enemy ult and summoner cooldowns are hindsight: in a real game you only know them if \
-you saw them used in the clip, so only then may they affect the verdict.
-3. NO-FOG frames of the same moments, showing every unit. This is hindsight.
-
-Judge the death only on what the student could see or reasonably infer (team-vision frames, \
-minimap, timers, enemies last seen, missing lanes). Use the no-fog frames only to explain what \
-really happened, never as a reason to call a death avoidable. Something that only shows in the \
-no-fog view belongs in "hindsight".
-
-Be concrete and specific to this clip: name champions, timings, and map spots. Find the earliest \
-moment where a different choice would have changed the outcome, and say what that choice was. \
-If the frames do not show something clearly, say so in "uncertain" instead of guessing. Speak to \
-the student directly ("you"). Keep each field short: a coach's notes, not an essay."""
+    @staticmethod
+    def _times(spec: dict) -> list[float]:
+        if "times" in spec:
+            return [float(t) for t in spec["times"]]
+        return frames.schedule(spec["start"], spec["end"], coarse_step=spec["coarse_step"],
+                               fine_from=spec["fine_from"], fine_step=spec["fine_step"])
 
 
 def _img(path: Path) -> dict:
@@ -138,18 +85,18 @@ def build_content(sheet: str, team: list[frames.Frame], minimap: list[frames.Fra
     return c
 
 
-def call_claude(content: list[dict]) -> tuple[dict, dict]:
+def call_claude(content: list[dict], P: Prompts) -> tuple[dict, dict]:
     import anthropic
 
     client = anthropic.Anthropic()
     with client.beta.messages.stream(
-        model=MODEL,
-        max_tokens=32000,
+        model=P.model,
+        max_tokens=P.max_tokens,
         betas=["server-side-fallback-2026-07-01"],
         fallbacks="default",  # if a safety filter declines, the API retries on a fallback model
         thinking={"type": "adaptive"},
-        output_config={"effort": EFFORT, "format": {"type": "json_schema", "schema": SCHEMA}},
-        system=SYSTEM,
+        output_config={"effort": P.effort, "format": {"type": "json_schema", "schema": P.schema}},
+        system=P.system,
         messages=[{"role": "user", "content": content}],
     ) as stream:
         msg = stream.get_final_message()
@@ -159,7 +106,8 @@ def call_claude(content: list[dict]) -> tuple[dict, dict]:
         raise RuntimeError("Review was cut off (max_tokens).")
     text = next(b.text for b in msg.content if b.type == "text")
     u = msg.usage
-    usage = {"model": msg.model, "input_tokens": u.input_tokens, "output_tokens": u.output_tokens}
+    usage = {"model": msg.model, "input_tokens": u.input_tokens, "output_tokens": u.output_tokens,
+             "prompt_version": P.version}
     return json.loads(text), usage
 
 
@@ -215,7 +163,7 @@ def latest_match_dir(s: config.Settings) -> Path:
 
 
 def review_match(s: config.Settings, match_dir: Path, only: int | None = None, dry_run: bool = False,
-                 force: bool = False) -> int:
+                 force: bool = False, prompts: Path | None = None) -> int:
     """Review each captured death in match_dir. Skips deaths already reviewed unless force. Returns count."""
     info = json.loads((match_dir / "deaths.json").read_text())
     if not info["deaths"]:
@@ -223,6 +171,8 @@ def review_match(s: config.Settings, match_dir: Path, only: int | None = None, d
     match, timeline = _load_raw(match_dir, info["match_id"], s)
     me = info["me"]
     work = match_dir / "frames"
+    P = Prompts(prompts)
+    T = P.times
     done = 0
     for d in info["deaths"]:
         if only and d["index"] != only:
@@ -233,21 +183,21 @@ def review_match(s: config.Settings, match_dir: Path, only: int | None = None, d
         print(f"{tag} at {datasheet.mmss(d['time_s'])}: extracting frames...")
         team_clip, all_clip = _clip(d, "team", match_dir), _clip(d, "all", match_dir)
         start = d["clip_start_s"]
-        team = frames.extract(team_clip, start, d["time_s"], TEAM_FULL, work)
-        mini = frames.extract(team_clip, start, d["time_s"], TEAM_MINIMAP, work, kind="minimap_seq")
-        sides = frames.extract(team_clip, start, d["time_s"], TEAM_SIDES, work, kind="sides")
-        hud = frames.extract(team_clip, start, d["time_s"], TEAM_HUD, work, kind="hud")
-        allv = frames.extract(all_clip, start, d["time_s"], ALL_FULL, work)
+        team = frames.extract(team_clip, start, d["time_s"], T["team_full"], work)
+        mini = frames.extract(team_clip, start, d["time_s"], T["team_minimap"], work, kind="minimap_seq")
+        sides = frames.extract(team_clip, start, d["time_s"], T["team_sides"], work, kind="sides")
+        hud = frames.extract(team_clip, start, d["time_s"], T["team_hud"], work, kind="hud")
+        allv = frames.extract(all_clip, start, d["time_s"], T["all_full"], work)
         sheet = datasheet.build(match, timeline, me["participantId"], d["time_s"], s.clips_dir / "_cache")
         content = build_content(sheet, team, mini, allv, hud, sides)
         (match_dir / f"{tag}_prompt.txt").write_text(
-            SYSTEM + "\n\n" + "\n".join(b["text"] if b["type"] == "text" else "<image>" for b in content),
+            P.system + "\n\n" + "\n".join(b["text"] if b["type"] == "text" else "<image>" for b in content),
             encoding="utf-8")
         print(f"  {len(team)} team frames, {len(mini)} minimap, {len(hud)} panel, {len(sides)} side-panel close-ups, {len(allv)} no-fog frames")
         if dry_run:
             continue
-        print(f"  asking {MODEL}...")
-        review, usage = call_claude(content)
+        print(f"  asking {P.model} (prompts {P.version})...")
+        review, usage = call_claude(content, P)
         (match_dir / f"{tag}_review.json").write_text(json.dumps({**review, "usage": usage}, indent=2), encoding="utf-8")
         (match_dir / f"{tag}_review.md").write_text(to_markdown(review, d, me, info["match_id"], usage), encoding="utf-8")
         print(f"  {review['verdict']}: {review['headline']}")
@@ -262,10 +212,11 @@ def main() -> None:
     ap.add_argument("--death", type=int, help="Only this death number")
     ap.add_argument("--dry-run", action="store_true", help="Extract frames and write the prompt, skip the API call")
     ap.add_argument("--force", action="store_true", help="Redo deaths that already have a review")
+    ap.add_argument("--prompts", type=Path, help="Use another prompts folder (default: prompts/)")
     args = ap.parse_args()
     s = config.load()
     match_dir = s.clips_dir / args.match if args.match else latest_match_dir(s)
-    review_match(s, match_dir, args.death, args.dry_run, args.force or bool(args.death))
+    review_match(s, match_dir, args.death, args.dry_run, args.force or bool(args.death), args.prompts)
 
 
 if __name__ == "__main__":

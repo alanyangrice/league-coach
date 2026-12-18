@@ -1,0 +1,37 @@
+# Settings for the death review. Change these instead of the Python code.
+# Times are seconds relative to the death; the clip runs from -45 to +2.
+
+[model]
+name = "claude-opus-5-5"   # LEAGUECOACH_MODEL overrides this
+effort = "high"            # low | medium | high | xhigh | max (LEAGUECOACH_EFFORT overrides)
+max_tokens = 32000
+
+# Each frame set: either explicit `times`, or a schedule that is sparse early and dense at the end:
+#   every `coarse_step` s from `start` until `fine_from`, then every `fine_step` s until `end`.
+
+[frames.team_full]      # your screen, your team's fog, 1568 px wide
+start = -45
+end = 1
+coarse_step = 5
+fine_from = -10
+fine_step = 0.5
+
+[frames.team_minimap]   # minimap sequence, 480 px
+start = -44
+end = 1
+coarse_step = 2
+fine_from = -10
+fine_step = 1
+
+[frames.team_hud]       # your champion panel at 2x: HP, cooldowns, summoners
+times = [-20, -12, -8, -6, -4, -2, -1, 0]
+
+[frames.team_sides]     # scoreboard side panels: everyone's ult, summoners, respawn timers
+times = [-20, -10, -5, 0]
+
+[frames.all_full]       # no-fog view (hindsight only)
+start = -45
+end = 1
+coarse_step = 10
+fine_from = -8
+fine_step = 1

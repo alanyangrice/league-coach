@@ -1,0 +1,117 @@
+{
+  "type": "object",
+  "properties": {
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "avoidable",
+        "partly avoidable",
+        "unavoidable"
+      ]
+    },
+    "headline": {
+      "type": "string",
+      "description": "One sentence: why you died."
+    },
+    "causes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "positioning",
+          "vision",
+          "map awareness",
+          "overextending",
+          "bad trade",
+          "fighting outnumbered",
+          "objective timing",
+          "cooldown tracking",
+          "enemy jungler gank",
+          "chasing a kill",
+          "late reaction",
+          "teammate mistake",
+          "team fight execution",
+          "greed",
+          "other"
+        ]
+      }
+    },
+    "sequence": {
+      "type": "array",
+      "description": "What happened, in order. t is seconds relative to the death (negative = before).",
+      "items": {
+        "type": "object",
+        "properties": {
+          "t": {
+            "type": "number"
+          },
+          "event": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "t",
+          "event"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "what_you_could_see": {
+      "type": "string",
+      "description": "Threats visible to your team (team-vision frames + data) before the fight."
+    },
+    "decision_point": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "number"
+        },
+        "what_you_did": {
+          "type": "string"
+        },
+        "better_option": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "what_you_did",
+        "better_option"
+      ],
+      "additionalProperties": false
+    },
+    "lesson": {
+      "type": "string",
+      "description": "One habit to take into the next game."
+    },
+    "hindsight": {
+      "type": "string",
+      "description": "What the no-fog view adds: where hidden enemies really were. Not used for the verdict."
+    },
+    "confidence": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ]
+    },
+    "uncertain": {
+      "type": "string",
+      "description": "What the frames or data could not settle."
+    }
+  },
+  "required": [
+    "verdict",
+    "headline",
+    "causes",
+    "sequence",
+    "what_you_could_see",
+    "decision_point",
+    "lesson",
+    "hindsight",
+    "confidence",
+    "uncertain"
+  ],
+  "additionalProperties": false
+}
