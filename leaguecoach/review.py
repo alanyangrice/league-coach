@@ -27,6 +27,7 @@ EFFORT = os.environ.get("LEAGUECOACH_EFFORT", "high")
 # Frame schedules, in seconds relative to the death (the clip runs from -45 to +2).
 TEAM_FULL = frames.schedule(-45, 1, coarse_step=5, fine_from=-10, fine_step=0.5)
 TEAM_MINIMAP = [-40, -30, -20, -15, -10, -6, -3, 0]
+TEAM_HUD = [-20, -12, -8, -6, -4, -2, -1, 0]
 ALL_FULL = frames.schedule(-45, 1, coarse_step=10, fine_from=-8, fine_step=1)
 
 CAUSES = [
@@ -78,8 +79,11 @@ You get three things:
 1. A data sheet from Riot's match timeline: exact levels, gold, items, who dealt the damage, and \
 map events around the death. Trust it for numbers.
 2. TEAM-VISION frames: the replay shown with only your student's team's vision, camera on their \
-champion, sparse early and dense in the final seconds, plus minimap close-ups. This is what they \
-could have known.
+champion, sparse early and dense in the final seconds, plus minimap close-ups and close-ups of \
+their champion panel. This is what they could have known. In the panel close-ups, read HP and \
+mana, the four abilities (a number over a dark icon is seconds of cooldown left; a bright icon \
+is ready; the small number under an icon is its rank, and rank 0 means not learned yet) and the \
+two summoner spells. Use them to say exactly what was up and what was down at each moment.
 3. NO-FOG frames of the same moments, showing every unit. This is hindsight.
 
 Judge the death only on what the student could see or reasonably infer (team-vision frames, \
@@ -99,7 +103,7 @@ def _img(path: Path) -> dict:
 
 
 def build_content(sheet: str, team: list[frames.Frame], minimap: list[frames.Frame],
-                  allv: list[frames.Frame]) -> list[dict]:
+                  allv: list[frames.Frame], hud: list[frames.Frame] = ()) -> list[dict]:
     c: list[dict] = [{"type": "text", "text": "DATA SHEET\n" + sheet}]
     c.append({"type": "text", "text": "\n=== TEAM-VISION FRAMES (what you could see) ==="})
     for f in team:
@@ -108,6 +112,10 @@ def build_content(sheet: str, team: list[frames.Frame], minimap: list[frames.Fra
     c.append({"type": "text", "text": "\n=== TEAM-VISION MINIMAP CLOSE-UPS ==="})
     for f in minimap:
         c.append({"type": "text", "text": f"[TEAM VISION MINIMAP] t = {f.t_rel:+.1f}s"})
+        c.append(_img(f.path))
+    c.append({"type": "text", "text": "\n=== YOUR CHAMPION PANEL CLOSE-UPS (HP, cooldowns, summoner spells) ==="})
+    for f in hud:
+        c.append({"type": "text", "text": f"[YOUR PANEL] t = {f.t_rel:+.1f}s"})
         c.append(_img(f.path))
     c.append({"type": "text", "text": "\n=== NO-FOG FRAMES (hindsight only, not for the verdict) ==="})
     for f in allv:
@@ -214,13 +222,14 @@ def review_match(s: config.Settings, match_dir: Path, only: int | None = None, d
         start = d["clip_start_s"]
         team = frames.extract(team_clip, start, d["time_s"], TEAM_FULL, work)
         mini = frames.extract(team_clip, start, d["time_s"], TEAM_MINIMAP, work, kind="minimap")
+        hud = frames.extract(team_clip, start, d["time_s"], TEAM_HUD, work, kind="hud")
         allv = frames.extract(all_clip, start, d["time_s"], ALL_FULL, work)
         sheet = datasheet.build(match, timeline, me["participantId"], d["time_s"], s.clips_dir / "_cache")
-        content = build_content(sheet, team, mini, allv)
+        content = build_content(sheet, team, mini, allv, hud)
         (match_dir / f"{tag}_prompt.txt").write_text(
             SYSTEM + "\n\n" + "\n".join(b["text"] if b["type"] == "text" else "<image>" for b in content),
             encoding="utf-8")
-        print(f"  {len(team)} team frames, {len(mini)} minimap close-ups, {len(allv)} no-fog frames")
+        print(f"  {len(team)} team frames, {len(mini)} minimap + {len(hud)} panel close-ups, {len(allv)} no-fog frames")
         if dry_run:
             continue
         print(f"  asking {MODEL}...")

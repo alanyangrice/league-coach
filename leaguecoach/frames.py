@@ -11,6 +11,10 @@ from pathlib import Path
 
 # Minimap position in a 3440x1440 recording (bottom-right corner of the HUD).
 MINIMAP = (3085, 1080, 340, 340)  # x, y, w, h at the recording's native size
+# Your champion's panel (bottom-left): portrait, HP/mana, stats, abilities with cooldown numbers,
+# summoner spells. At 1568 px wide these digits are ~8 px tall, so we also send this crop at 2x.
+HUD = (0, 1115, 430, 165)
+CROPS = {"minimap": (MINIMAP, 680), "hud": (HUD, 860)}
 FRAME_WIDTH = 1568
 
 
@@ -62,11 +66,12 @@ def extract(clip: Path, clip_start_s: float, death_s: float, rel_times: list[flo
     for old in out_dir.glob(f"{tag}_*.jpg"):
         old.unlink()
     select = "+".join(f"eq(n\\,{i})" for i, _ in picks)
-    if kind == "minimap":
+    if kind in CROPS:
+        (rx, ry, rw, rh), width = CROPS[kind]
         w, h = _video_size(clip)
         sx, sy = w / 3440, h / 1440
-        x, y, cw, ch = (int(MINIMAP[0] * sx), int(MINIMAP[1] * sy), int(MINIMAP[2] * sx), int(MINIMAP[3] * sy))
-        vf = f"select='{select}',crop={cw}:{ch}:{x}:{y},scale=680:-1"
+        x, y, cw, ch = int(rx * sx), int(ry * sy), int(rw * sx), int(rh * sy)
+        vf = f"select='{select}',crop={cw}:{ch}:{x}:{y},scale={width}:-1"
     else:
         vf = f"select='{select}',scale={FRAME_WIDTH}:-2"
     subprocess.run(
