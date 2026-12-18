@@ -41,7 +41,19 @@ class LCU:
 
     # ---- replays ----
     def replay_state(self, game_id: int) -> dict:
-        return self.get(f"/lol-replays/v1/metadata/{game_id}")
+        r = self.session.get(self.base + f"/lol-replays/v1/metadata/{game_id}", timeout=15)
+        if r.status_code == 404:
+            return {}
+        r.raise_for_status()
+        return r.json()
+
+    def register_game(self, game_id: int, game_version: str, queue_id: int, game_end_ms: int,
+                      game_type: str = "MATCHED_GAME") -> None:
+        """Tell the client about a game so it starts tracking its replay (what opening match history does)."""
+        self.post(f"/lol-replays/v2/metadata/{game_id}/create", {
+            "gameVersion": game_version, "gameType": game_type,
+            "queueId": queue_id, "gameEnd": game_end_ms,
+        })
 
     def replays_folder(self) -> str:
         return self.get("/lol-replays/v1/rofls/path")

@@ -99,21 +99,24 @@ class ReplayAPI:
         })
 
     # ---- recording ----
-    def record(self, start: float, end: float, out_dir: Path, fps: int, width: int, height: int,
-               timeout_pad_s: float = 60) -> Path | None:
+    def record(self, start: float, end: float, out_dir: Path, fps: int,
+               lock_on: str | None = None, timeout_pad_s: float = 60) -> Path | None:
+        """Record [start, end] game seconds in real time. Output size is the game window size."""
         out_dir.mkdir(parents=True, exist_ok=True)
         before = set(out_dir.glob("*.webm"))
         self.seek(start, paused=True)
+        if lock_on:  # seeking can drop the camera lock
+            self.post("/replay/render", {"selectionName": lock_on, "cameraAttached": True})
         self.post("/replay/recording", {
             "recording": True,
             "codec": "webm",
             "startTime": start,
             "endTime": end,
             "framesPerSecond": fps,
-            "enforceFrameRate": True,
+            # enforceFrameRate=True makes the game render faster than real time, and the encoder
+            # can't keep up: the tail of the clip is silently dropped. Real time keeps every second.
+            "enforceFrameRate": False,
             "lossless": False,
-            "width": width,
-            "height": height,
             "path": str(out_dir),
         })
         self.play()

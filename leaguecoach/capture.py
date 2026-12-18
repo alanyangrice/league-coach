@@ -99,6 +99,11 @@ def main() -> None:
     if ensure_replay_api_enabled(s.league_dir):
         print("Turned on the Replay API in game.cfg (backup saved as game.cfg.bak).")
 
+    if not lcu.replay_state(game_id):
+        info = match["info"]
+        lcu.register_game(game_id, info.get("gameVersion", ""), int(info.get("queueId", 0)),
+                          int(info.get("gameEndTimestamp", 0)), info.get("gameType", "MATCHED_GAME"))
+        time.sleep(2)
     lcu.ensure_downloaded(game_id)
     print("Launching replay ...")
     lcu.watch(game_id)
@@ -125,10 +130,8 @@ def main() -> None:
         start = max(0.0, d.time_s - s.pre_death_seconds)
         end = min(pb["length"], d.time_s + s.post_death_seconds)
         print(f"  death {d.index} at {fmt(d.time_s)} (killer {d.killer}) -> recording {fmt(start)}..{fmt(end)}")
-        if locked:  # re-assert, seeking can drop the lock
-            rp.post("/replay/render", {"selectionName": locked, "cameraAttached": True})
         t0 = time.time()
-        clip = rp.record(start, end, out, s.fps, s.width, s.height)
+        clip = rp.record(start, end, out, s.fps, lock_on=locked)
         took = time.time() - t0
         final = None
         if clip:

@@ -37,8 +37,6 @@ class Settings:
     pre_death_seconds: float
     post_death_seconds: float
     fps: int
-    width: int
-    height: int
 
     @property
     def region(self) -> str:
@@ -56,6 +54,4 @@ def load() -> Settings:
         pre_death_seconds=float(os.environ.get("PRE_DEATH_SECONDS", "45")),
         post_death_seconds=float(os.environ.get("POST_DEATH_SECONDS", "2")),
         fps=int(os.environ.get("CLIP_FPS", "30")),
-        width=int(os.environ.get("CLIP_WIDTH", "1920")),
-        height=int(os.environ.get("CLIP_HEIGHT", "1080")),
     )
