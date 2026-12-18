@@ -20,7 +20,9 @@ from datetime import datetime
 from pathlib import Path
 
 from . import config
-from .capture import capture_match, game_running, recent_match_ids
+from . import povs
+from .capture import capture_match, capture_povs, game_running, recent_match_ids
+from .investigate import investigate_match
 from .lcu import LCU, ReplayUnavailable
 from .review import review_match
 
@@ -68,7 +70,45 @@ def _is_rift(match_dir: Path) -> bool:
     return m["info"].get("mapId") == SUMMONERS_RIFT
 
 
-def run_once(s: config.Settings, count: int, min_idle_s: float = 0) -> int:
+def can_record(lcu: LCU, min_idle_s: float) -> tuple[bool, str]:
+    ok, why = client_ready(lcu)
+    if ok and min_idle_s and idle_seconds() < min_idle_s:
+        ok, why = False, f"you are using the PC (idle {idle_seconds():.0f}s < {min_idle_s:.0f}s)"
+    return ok, why
+
+
+def investigate_pending(s: config.Settings, state: State, lcu: LCU, min_idle_s: float) -> int:
+    """Second pass for flagged deaths: record their queued extra views, then run the investigator."""
+    n = 0
+    for mid, st in list(state.data.items()):
+        if st.get("status") != "investigating":
+            continue
+        match_dir = s.clips_dir / mid
+        if povs.pending(match_dir):
+            ok, why = can_record(lcu, min_idle_s)
+            if not ok:
+                print(f"{mid}: extra views waiting, {why}")
+                continue
+            print(f"\n=== {mid}: recording extra views ===")
+            try:
+                capture_povs(s, lcu, match_dir)
+            except Exception as e:
+                traceback.print_exc()
+                state.set(mid, error=f"extra views: {e}")
+                continue
+        print(f"\n=== {mid}: investigating flagged deaths ===")
+        try:
+            investigate_match(s, match_dir)
+            # The investigator may have asked for more views; if so, the match comes round again.
+            state.set(mid, status="investigating" if povs.pending(match_dir) else "done", error=None)
+            n += 1
+        except Exception as e:
+            traceback.print_exc()
+            state.set(mid, error=f"investigation: {e}")
+    return n
+
+
+def run_once(s: config.Settings, count: int, min_idle_s: float = 0, investigate: bool = True) -> int:
     state = State(s.clips_dir / "_queue.json")
     try:
         lcu = LCU(s.league_dir)
@@ -79,14 +119,12 @@ def run_once(s: config.Settings, count: int, min_idle_s: float = 0) -> int:
     processed = 0
     for mid in reversed(ids):  # oldest first
         st = state.get(mid).get("status")
-        if st in ("done", "no deaths", "skipped", "unavailable"):
+        if st in ("done", "no deaths", "skipped", "unavailable", "investigating"):
             continue
         match_dir = s.clips_dir / mid
         captured = (match_dir / "deaths.json").exists() and st != "capture failed"
         if not captured:
-            ok, why = client_ready(lcu)
-            if ok and min_idle_s and idle_seconds() < min_idle_s:
-                ok, why = False, f"you are using the PC (idle {idle_seconds():.0f}s < {min_idle_s:.0f}s)"
+            ok, why = can_record(lcu, min_idle_s)
             if not ok:
                 print(f"{mid}: waiting, {why}")
                 return processed
@@ -113,11 +151,14 @@ def run_once(s: config.Settings, count: int, min_idle_s: float = 0) -> int:
         print(f"\n=== {mid}: reviewing {len(info['deaths'])} deaths ===")
         try:
             review_match(s, match_dir)
-            state.set(mid, status="done", error=None)
+            flagged = povs.plan_match(match_dir) if investigate else []
+            state.set(mid, status="investigating" if flagged else "done", error=None, flagged=flagged)
             processed += 1
         except Exception as e:
             traceback.print_exc()
             state.set(mid, status="review failed", error=str(e))
+    if investigate:
+        processed += investigate_pending(s, state, lcu, min_idle_s)
     return processed
 
 
@@ -128,6 +169,8 @@ def main() -> None:
     ap.add_argument("--every", type=float, default=10, help="Minutes between checks in watch mode")
     ap.add_argument("--idle", type=float, default=5, help="Watch mode: minutes without input before recording")
     ap.add_argument("--status", action="store_true", help="Show the queue state and exit")
+    ap.add_argument("--no-investigate", action="store_true",
+                    help="Only the one-shot review: no extra views, no investigator")
     args = ap.parse_args()
     s = config.load()
 
@@ -136,14 +179,14 @@ def main() -> None:
             print(f"{mid}  {st.get('status'):15} {st.get('updated', '')}  {st.get('error') or ''}")
         return
     if not args.watch:
-        n = run_once(s, args.count)
+        n = run_once(s, args.count, investigate=not args.no_investigate)
         print(f"Processed {n} game(s).")
         return
     print(f"Watching for new games every {args.every:g} min (Ctrl+C to stop).")
     while True:
         # Riot's match list lags a minute or two behind the end of a game; the next check catches it.
         try:
-            run_once(s, args.count, min_idle_s=args.idle * 60)
+            run_once(s, args.count, min_idle_s=args.idle * 60, investigate=not args.no_investigate)
         except Exception:
             traceback.print_exc()
         time.sleep(args.every * 60)

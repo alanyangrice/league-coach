@@ -1,0 +1,63 @@
+[
+  {
+    "name": "list_views",
+    "description": "List the recorded views for this death: your student's team-vision and no-fog clips, plus any other players' points of view recorded so far. Call this first if you plan to look at another player's view.",
+    "input_schema": {"type": "object", "properties": {}, "required": [], "additionalProperties": false}
+  },
+  {
+    "name": "get_frames",
+    "description": "Frames from one recorded view between two moments, as images. Times are seconds relative to the death (negative is before; the clips run from about -45 to +2). crop: 'full' is the whole screen; 'minimap' is the minimap; 'hud' is the followed champion's panel at 2x (HP, ability cooldowns, summoner spells); 'sides' is the scoreboard side panels (every player's level, ult, summoners, respawn timers; blue team left, red right). At most 12 frames per call: widen every_s for long ranges.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "view": {"type": "string", "description": "'me_team', 'me_nofog', or a champion name from list_views."},
+        "from_s": {"type": "number"},
+        "to_s": {"type": "number"},
+        "every_s": {"type": "number", "description": "Seconds between frames, at least 0.5."},
+        "crop": {"type": "string", "enum": ["full", "minimap", "hud", "sides"]}
+      },
+      "required": ["view", "from_s", "to_s", "every_s", "crop"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "timeline",
+    "description": "Riot timeline events between two moments (seconds relative to the death, may go back before the clip): kills, objectives, towers, wards placed, item purchases and level-ups, with who did them. Your student would only have known the ones that showed on screen or in the kill feed.",
+    "input_schema": {
+      "type": "object",
+      "properties": {"from_s": {"type": "number"}, "to_s": {"type": "number"}},
+      "required": ["from_s", "to_s"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "player_state",
+    "description": "One player's level, gold, CS and map position from the once-a-minute snapshot nearest to a moment. Positions of enemies are hindsight unless they were visible.",
+    "input_schema": {
+      "type": "object",
+      "properties": {"champion": {"type": "string"}, "at_s": {"type": "number"}},
+      "required": ["champion", "at_s"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "request_pov",
+    "description": "Ask for another player's point of view to be recorded. It is not available now: it is recorded the next time the replay opens, and this death is reviewed again with it. Use it only when that view would likely change the verdict.",
+    "input_schema": {
+      "type": "object",
+      "properties": {"champion": {"type": "string"}, "reason": {"type": "string"}},
+      "required": ["champion", "reason"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "past_deaths",
+    "description": "Your student's earlier reviewed deaths with the same main cause, to see whether this is a repeated habit. Returns headlines and lessons.",
+    "input_schema": {
+      "type": "object",
+      "properties": {"cause": {"type": "string"}},
+      "required": ["cause"],
+      "additionalProperties": false
+    }
+  }
+]

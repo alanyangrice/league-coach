@@ -25,14 +25,34 @@ AGENTS_DIR = config.ROOT / "agents"
 DEFAULT_AGENT = AGENTS_DIR / "review"
 
 
-class Agent:
-    """One agent's instructions, output schema and settings, read from its folder under agents/ (see agents/README.md)."""
+ROLE_FILES = {"TOP": "top", "JUNGLE": "jungle", "MIDDLE": "mid", "BOTTOM": "bot", "UTILITY": "support"}
 
-    def __init__(self, folder: Path | None = None):
+
+def lesson_text(lesson) -> str:
+    """Reviews written before the trigger/action lesson stored a plain sentence."""
+    return f"When {lesson['trigger'].rstrip('.')}: {lesson['action']}" if isinstance(lesson, dict) else str(lesson)
+
+
+class Agent:
+    """One agent's instructions, output schema and settings, read from its folder under agents/ (see agents/README.md).
+
+    The system prompt is system.md, then roles/<role>.md for the player's position (if any),
+    then student.md (who the player is, and how to pitch the advice)."""
+
+    def __init__(self, folder: Path | None = None, position: str | None = None):
         import hashlib
         import tomllib
         self.dir = Path(folder or os.environ.get("LEAGUECOACH_AGENT") or DEFAULT_AGENT)
-        self.system = (self.dir / "system.md").read_text(encoding="utf-8").strip()
+        self.role = ROLE_FILES.get((position or "").upper())
+        parts = [(self.dir / "system.md").read_text(encoding="utf-8").strip()]
+        role_file = self.dir / "roles" / f"{self.role}.md"
+        if self.role and role_file.exists():
+            parts.append(role_file.read_text(encoding="utf-8").strip())
+        else:
+            self.role = None
+        if (self.dir / "student.md").exists():
+            parts.append((self.dir / "student.md").read_text(encoding="utf-8").strip())
+        self.system = "\n\n".join(parts)
         self.schema = json.loads((self.dir / "schema.json").read_text(encoding="utf-8"))
         settings_text = (self.dir / "settings.toml").read_text(encoding="utf-8")
         cfg = tomllib.loads(settings_text)
@@ -108,7 +128,7 @@ def call_claude(content: list[dict], P: Agent) -> tuple[dict, dict]:
     text = next(b.text for b in msg.content if b.type == "text")
     u = msg.usage
     usage = {"model": msg.model, "input_tokens": u.input_tokens, "output_tokens": u.output_tokens,
-             "agent": P.dir.name, "prompt_version": P.version}
+             "agent": P.dir.name, "role": P.role, "prompt_version": P.version}
     return json.loads(text), usage
 
 
@@ -117,14 +137,30 @@ def to_markdown(r: dict, death: dict, me: dict, match_id: str, usage: dict | Non
     L = [f"# Death {death['index']} at {datasheet.mmss(death['time_s'])}: {champ}, {match_id}", ""]
     L.append(f"**Verdict: {r['verdict']}** ({r['confidence']} confidence). {r['headline']}")
     L.append("")
-    L.append(f"Causes: {', '.join(r['causes'])}")
+    if r.get("primary_cause"):
+        L.append(f"Main cause: {r['primary_cause']}" + (f" (also {', '.join(r['causes'])})" if r["causes"] else "")
+                 + (f". Error: {r['error_type']}." if r.get("error_type") else ""))
+    else:
+        L.append(f"Causes: {', '.join(r['causes'])}")
+    if r.get("info_state"):
+        i = r["info_state"]
+        L += ["", f"## What you knew ({i['t']:+.0f}s)",
+              f"- Enemy jungler last seen: {i['enemy_jungler_last_seen']}", f"- Missing: {i['enemies_missing']}",
+              f"- Flash up: {i['flash_up']}", f"- Allies in reach: {i['allies_in_reach']}", f"- Wave: {i['wave']}"]
     L += ["", "## What happened"]
     L += [f"- **{s['t']:+.0f}s** {s['event']}" for s in r["sequence"]]
     L += ["", "## What you could see", r["what_you_could_see"]]
     dp = r["decision_point"]
     L += ["", f"## The decision that mattered ({dp['t']:+.0f}s)",
           f"**You:** {dp['what_you_did']}", "", f"**Better:** {dp['better_option']}"]
-    L += ["", "## Take into the next game", r["lesson"]]
+    if r.get("execution"):
+        L += ["", "## In the fight", r["execution"]]
+    if r.get("death_value"):
+        v = r["death_value"]
+        L += ["", f"## Was it worth it? {v['worth_it']}", f"Enemy got: {v['enemy_gained']}", "", f"Your team got: {v['team_gained']}"]
+    if r.get("role_checks"):
+        L += ["", "## Role checks"] + [f"- **{c['check']}** {c['finding']}" for c in r["role_checks"]]
+    L += ["", "## Take into the next game", lesson_text(r["lesson"])]
     L += ["", "## Hindsight (no-fog view, not part of the verdict)", r["hindsight"]]
     if r.get("uncertain"):
         L += ["", "## Not sure about", r["uncertain"]]
@@ -172,7 +208,8 @@ def review_match(s: config.Settings, match_dir: Path, only: int | None = None, d
     match, timeline = _load_raw(match_dir, info["match_id"], s)
     me = info["me"]
     work = match_dir / "frames"
-    P = Agent(agent)
+    part = next((x for x in match["info"]["participants"] if x["participantId"] == me["participantId"]), {})
+    P = Agent(agent, part.get("teamPosition"))
     T = P.times
     done = 0
     for d in info["deaths"]:
@@ -197,7 +234,7 @@ def review_match(s: config.Settings, match_dir: Path, only: int | None = None, d
         print(f"  {len(team)} team frames, {len(mini)} minimap, {len(hud)} panel, {len(sides)} side-panel close-ups, {len(allv)} no-fog frames")
         if dry_run:
             continue
-        print(f"  asking {P.model} (agent {P.dir.name} {P.version})...")
+        print(f"  asking {P.model} (agent {P.dir.name}, role {P.role or 'none'}, {P.version})...")
         review, usage = call_claude(content, P)
         (match_dir / f"{tag}_review.json").write_text(json.dumps({**review, "usage": usage}, indent=2), encoding="utf-8")
         (match_dir / f"{tag}_review.md").write_text(to_markdown(review, d, me, info["match_id"], usage), encoding="utf-8")

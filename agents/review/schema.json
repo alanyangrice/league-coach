@@ -1,117 +1,92 @@
 {
   "type": "object",
   "properties": {
-    "verdict": {
+    "verdict": {"type": "string", "enum": ["avoidable", "partly avoidable", "unavoidable"]},
+    "headline": {"type": "string", "description": "One sentence: why you died."},
+    "primary_cause": {
       "type": "string",
-      "enum": [
-        "avoidable",
-        "partly avoidable",
-        "unavoidable"
-      ]
-    },
-    "headline": {
-      "type": "string",
-      "description": "One sentence: why you died."
+      "enum": ["positioning", "vision", "map awareness", "overextending", "bad trade", "fighting outnumbered", "objective timing", "cooldown tracking", "enemy jungler gank", "chasing a kill", "late reaction", "teammate mistake", "team fight execution", "greed", "wave state", "lane priority", "jungle tracking", "side lane exposure", "facechecking", "warding alone", "positioning in fight", "other"],
+      "description": "The one main reason."
     },
     "causes": {
       "type": "array",
+      "description": "Secondary causes, if any.",
       "items": {
         "type": "string",
-        "enum": [
-          "positioning",
-          "vision",
-          "map awareness",
-          "overextending",
-          "bad trade",
-          "fighting outnumbered",
-          "objective timing",
-          "cooldown tracking",
-          "enemy jungler gank",
-          "chasing a kill",
-          "late reaction",
-          "teammate mistake",
-          "team fight execution",
-          "greed",
-          "other"
-        ]
+        "enum": ["positioning", "vision", "map awareness", "overextending", "bad trade", "fighting outnumbered", "objective timing", "cooldown tracking", "enemy jungler gank", "chasing a kill", "late reaction", "teammate mistake", "team fight execution", "greed", "wave state", "lane priority", "jungle tracking", "side lane exposure", "facechecking", "warding alone", "positioning in fight", "other"]
       }
+    },
+    "error_type": {
+      "type": "string",
+      "enum": ["decision", "execution", "both", "none"],
+      "description": "Was the death caused by the plan, the mechanics, both, or neither (unavoidable or worth it)?"
+    },
+    "info_state": {
+      "type": "object",
+      "description": "What you knew about 15-20 s before death, from team vision only.",
+      "properties": {
+        "t": {"type": "number"},
+        "enemy_jungler_last_seen": {"type": "string", "description": "Where and how many seconds before death, or 'not seen in clip'."},
+        "enemies_missing": {"type": "string"},
+        "flash_up": {"type": "string", "enum": ["yes", "no", "not taken", "unclear"]},
+        "allies_in_reach": {"type": "string"},
+        "wave": {"type": "string"}
+      },
+      "required": ["t", "enemy_jungler_last_seen", "enemies_missing", "flash_up", "allies_in_reach", "wave"],
+      "additionalProperties": false
     },
     "sequence": {
       "type": "array",
       "description": "What happened, in order. t is seconds relative to the death (negative = before).",
       "items": {
         "type": "object",
-        "properties": {
-          "t": {
-            "type": "number"
-          },
-          "event": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "t",
-          "event"
-        ],
+        "properties": {"t": {"type": "number"}, "event": {"type": "string"}},
+        "required": ["t", "event"],
         "additionalProperties": false
       }
     },
-    "what_you_could_see": {
-      "type": "string",
-      "description": "Threats visible to your team (team-vision frames + data) before the fight."
-    },
+    "what_you_could_see": {"type": "string", "description": "Threats visible to your team (team-vision frames + data) before the fight."},
     "decision_point": {
       "type": "object",
-      "properties": {
-        "t": {
-          "type": "number"
-        },
-        "what_you_did": {
-          "type": "string"
-        },
-        "better_option": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "t",
-        "what_you_did",
-        "better_option"
-      ],
+      "properties": {"t": {"type": "number"}, "what_you_did": {"type": "string"}, "better_option": {"type": "string"}},
+      "required": ["t", "what_you_did", "better_option"],
       "additionalProperties": false
     },
+    "execution": {"type": "string", "description": "What went right or wrong in the fight itself: spells, spacing, targets. 'Not the issue' if fine."},
+    "death_value": {
+      "type": "object",
+      "properties": {
+        "enemy_gained": {"type": "string"},
+        "team_gained": {"type": "string"},
+        "worth_it": {"type": "string", "enum": ["worth it", "even", "not worth it"]}
+      },
+      "required": ["enemy_gained", "team_gained", "worth_it"],
+      "additionalProperties": false
+    },
+    "role_checks": {
+      "type": "array",
+      "description": "One answer per check in the role section. Empty if there is no role section.",
+      "items": {
+        "type": "object",
+        "properties": {"check": {"type": "string"}, "finding": {"type": "string"}},
+        "required": ["check", "finding"],
+        "additionalProperties": false
+      }
+    },
     "lesson": {
-      "type": "string",
-      "description": "One habit to take into the next game."
+      "type": "object",
+      "description": "One rule for next game.",
+      "properties": {
+        "trigger": {"type": "string", "description": "A situation you will recognise in game."},
+        "action": {"type": "string", "description": "What to do when it happens."}
+      },
+      "required": ["trigger", "action"],
+      "additionalProperties": false
     },
-    "hindsight": {
-      "type": "string",
-      "description": "What the no-fog view adds: where hidden enemies really were. Not used for the verdict."
-    },
-    "confidence": {
-      "type": "string",
-      "enum": [
-        "low",
-        "medium",
-        "high"
-      ]
-    },
-    "uncertain": {
-      "type": "string",
-      "description": "What the frames or data could not settle."
-    }
+    "hindsight": {"type": "string", "description": "What the no-fog view adds: where hidden enemies really were. Not used for the verdict."},
+    "confidence": {"type": "string", "enum": ["low", "medium", "high"]},
+    "uncertain": {"type": "string", "description": "What the frames or data could not settle."}
   },
-  "required": [
-    "verdict",
-    "headline",
-    "causes",
-    "sequence",
-    "what_you_could_see",
-    "decision_point",
-    "lesson",
-    "hindsight",
-    "confidence",
-    "uncertain"
-  ],
-  "additionalProperties": false
+  "additionalProperties": false,
+  "required": ["verdict", "headline", "primary_cause", "causes", "error_type", "info_state", "sequence", "what_you_could_see", "decision_point", "execution", "death_value", "role_checks", "lesson", "hindsight", "confidence", "uncertain"]
 }

@@ -5,21 +5,43 @@ so it is easy to read, change and compare.
 
 | Folder | Agent | Status |
 | --- | --- | --- |
-| `review/` | One-shot death review (the triage step) | In use |
-| `investigator/` | Agentic investigation with tools and extra POVs | Planned |
+| `review/` | One-shot death review (the triage step, run on every death) | In use |
+| `investigator/` | Re-reviews flagged deaths with tools and other players' points of view | In use |
 
-Each agent folder holds:
+## review/
 
 | File | What it is |
 | --- | --- |
-| `system.md` | The agent's instructions (system prompt) |
-| `schema.json` | The exact shape of the answer it must return |
+| `system.md` | The coaching method: the review procedure, the fog rule, the verdict rules |
+| `roles/<role>.md` | What to check for each role (top, jungle, mid, bot, support), picked from the match's `teamPosition` |
+| `student.md` | Who the student is (main role, rank) and how to pitch the advice. Edit it when the rank changes |
+| `schema.json` | The exact shape of the answer |
 | `settings.toml` | Model, effort, and which frames and close-ups it is sent |
-| `tools.yaml` | Tools it may call (agents with tools only) |
 
-To try a variant, copy a folder (e.g. `agents/review` to `agents/review_test`), edit the copy and run:
+The system prompt is `system.md`, then the role file, then `student.md`, joined with a blank line.
+
+## investigator/
+
+Runs only on deaths the first review flags (not high confidence, or a cause such as a gank or a
+teammate mistake that your own screen can't fully explain). It uses the review folder's method, role
+file, student file and answer format, plus:
+
+| File | What it is |
+| --- | --- |
+| `system.md` | How to investigate: what each view means, the fair-evidence rule, when to stop |
+| `tools.json` | The tools it may call: list_views, get_frames, timeline, player_state, request_pov, past_deaths (submit_review is built from `review/schema.json`) |
+| `settings.toml` | Model, effort, tool-call budget, and the frames it starts with |
+
+Extra points of view (the killer, the top other damage dealer and the nearest ally, each with their
+own team's vision) are queued in `clips/<match>/pov_requests.json` and recorded the next time the
+replay can open. The investigator then runs and replaces the death's review; the first review is kept
+as `death_NN_triage.json`.
+
+## Trying a variant
+
+Copy a folder (e.g. `agents/review` to `agents/review_test`), edit the copy and run:
 
     .venv\Scripts\python -m leaguecoach.review --match NA1_123 --death 1 --agent agents/review_test
 
-Each review JSON records `agent` and `prompt_version`, a short hash of that folder's files, so you can
-tell which version produced it.
+Each review JSON records `agent`, `role` and `prompt_version`, a short hash of the joined prompt,
+schema and settings, so you can tell which version produced it.

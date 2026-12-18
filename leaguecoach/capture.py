@@ -49,6 +49,98 @@ def fmt(t: float) -> str:
     return f"{int(t // 60):02d}-{int(t % 60):02d}"
 
 
+def open_replay(s: config.Settings, lcu: LCU, match: dict, game_id: int, out: Path):
+    """Download and open the replay of one game. Returns (ReplayAPI, playback info, live players)."""
+    if game_running():
+        raise SystemExit("A League game or replay is already open. Close it and run again.")
+    if ensure_replay_api_enabled(s.league_dir):
+        print("Turned on the Replay API in game.cfg (backup saved as game.cfg.bak).")
+    if not lcu.replay_state(game_id):
+        info = match["info"]
+        lcu.register_game(game_id, info.get("gameVersion", ""), int(info.get("queueId", 0)),
+                          int(info.get("gameEndTimestamp", 0)), info.get("gameType", "MATCHED_GAME"))
+        time.sleep(2)
+    lcu.ensure_downloaded(game_id)
+    print("Launching replay ...")
+    lcu.watch(game_id)
+    rp = ReplayAPI()
+    pb = rp.wait_until_ready()
+    print(f"Replay loaded, length {pb['length']:.0f}s")
+    time.sleep(3)
+    spec = rp.openapi()
+    if spec:
+        (out / "replay_openapi.json").write_text(json.dumps(spec, indent=2))
+    return rp, pb, rp.live_players() or []
+
+
+def player_keys(players: list[dict], champion: str) -> tuple[str | None, str | None]:
+    """Replay hotkeys for one champion: (camera follow key, that player's own team's fog key)."""
+    c = champion.lower()
+    live = next((p for p in players if p.get("championName", "").lower() == c
+                 or p.get("rawChampionName", "").lower().endswith(c)), None)
+    if not live:
+        return None, None
+    team = [p for p in players if p.get("team") == live.get("team")]
+    slot = team.index(live)
+    follow = ("12345" if live.get("team") == "ORDER" else "qwert")[slot]
+    return follow, ("f1" if live.get("team") == "ORDER" else "f2")
+
+
+def record_clip(rp: ReplayAPI, s: config.Settings, start: float, end: float, final: Path,
+                follow_key: str | None, fog_key: str | None) -> str | None:
+    """Record one clip to `final`, or reuse it if an earlier run already did. Returns the file name."""
+    if final.exists() and final.stat().st_size > 1_000_000:
+        print(f"    already recorded ({final.name})")   # resuming after a crash
+        return final.name
+    t0 = time.time()
+    try:
+        clip = rp.record(start, end, final.parent, s.fps, follow_key=follow_key, fog_key=fog_key)
+    except Exception:
+        close_game()   # replay crashed or was closed; the next run resumes from here
+        raise
+    if not clip:
+        print(f"    NO FILE PRODUCED for {final.name}")
+        return None
+    if final.exists():
+        final.unlink()
+    clip.rename(final)
+    print(f"    saved {final.name} ({time.time() - t0:.0f}s)")
+    return final.name
+
+
+def capture_povs(s: config.Settings, lcu: LCU, match_dir: Path) -> int:
+    """Record the extra points of view queued in pov_requests.json (see leaguecoach/povs.py).
+
+    Each one follows another player with that player's own team's vision, over the same window
+    as the death clip. Returns how many were recorded."""
+    from . import povs
+    reqs = povs.pending(match_dir)
+    if not reqs:
+        return 0
+    info = json.loads((match_dir / "deaths.json").read_text())
+    match = json.loads((match_dir / "match.json").read_text())
+    by_index = {d["index"]: d for d in info["deaths"]}
+    rp, pb, players = open_replay(s, lcu, match, game_id_of(info["match_id"]), match_dir)
+    rp.set_view(fog_of_war=True)
+    n = 0
+    try:
+        for r in reqs:
+            d = by_index[r["death"]]
+            follow, fog = player_keys(players, r["champion"])
+            if not follow:
+                povs.mark(match_dir, r, status="not found")
+                continue
+            start, end = d["clip_start_s"], d.get("clip_end_s") or d["time_s"] + s.post_death_seconds
+            print(f"  death {d['index']}: {r['champion']}'s view ({r['reason']})")
+            final = match_dir / f"death_{d['index']:02d}_{fmt(d['time_s'])}_pov_{r['champion']}.webm"
+            name = record_clip(rp, s, start, end, final, follow, fog)
+            povs.mark(match_dir, r, status="recorded" if name else "failed", file=name)
+            n += bool(name)
+    finally:
+        close_game()
+    return n
+
+
 def recent_match_ids(s: config.Settings, lcu: LCU, count: int = 10) -> list[str]:
     """Your most recent match ids, newest first."""
     if s.riot_api_key:
@@ -100,39 +192,9 @@ def capture_match(s: config.Settings, lcu: LCU, match_id: str | None = None, kee
             "match_id": match_id, "source": source, "me": me, "deaths": []}, indent=2))
         return out
 
-    if game_running():
-        raise SystemExit("A League game or replay is already open. Close it and run again.")
-    if ensure_replay_api_enabled(s.league_dir):
-        print("Turned on the Replay API in game.cfg (backup saved as game.cfg.bak).")
-
-    if not lcu.replay_state(game_id):
-        info = match["info"]
-        lcu.register_game(game_id, info.get("gameVersion", ""), int(info.get("queueId", 0)),
-                          int(info.get("gameEndTimestamp", 0)), info.get("gameType", "MATCHED_GAME"))
-        time.sleep(2)
-    lcu.ensure_downloaded(game_id)
-    print("Launching replay ...")
-    lcu.watch(game_id)
-
-    rp = ReplayAPI()
-    pb = rp.wait_until_ready()
-    print(f"Replay loaded, length {pb['length']:.0f}s")
-    time.sleep(3)
-
-    spec = rp.openapi()
-    if spec:
-        (out / "replay_openapi.json").write_text(json.dumps(spec, indent=2))
-
-    players = rp.live_players() or []
-    my_live = next((p for p in players if p.get("championName", "").lower() == me["championName"].lower()
-                    or p.get("rawChampionName", "").lower().endswith(me["championName"].lower())), {})
-    follow_key = fog_key = None
-    if my_live:
-        team = [p for p in players if p.get("team") == my_live.get("team")]
-        slot = team.index(my_live)
-        follow_key = ("12345" if my_live.get("team") == "ORDER" else "qwert")[slot]
-        fog_key = "f1" if my_live.get("team") == "ORDER" else "f2"   # your team's vision only
-    print(f"Camera follows {my_live.get('riotIdGameName')} ({my_live.get('championName')}) with key {follow_key!r}"
+    rp, pb, players = open_replay(s, lcu, match, game_id, out)
+    follow_key, fog_key = player_keys(players, me["championName"])
+    print(f"Camera follows {me['championName']} with key {follow_key!r}"
           if follow_key else "WARNING: could not find your champion in the replay; using directed camera")
     rp.set_view(fog_of_war=True)
 
@@ -146,25 +208,8 @@ def capture_match(s: config.Settings, lcu: LCU, match_id: str | None = None, kee
         # "all":  no team restriction (both teams' vision) - what actually happened.
         for view, fk in (("team", fog_key), ("all", "f3")):
             final = out / f"death_{d.index:02d}_{fmt(d.time_s)}_{view}.webm"
-            if final.exists() and final.stat().st_size > 1_000_000:
-                print(f"    {view:4} already recorded ({final.name})")   # resuming after a crash
-                clips[view] = final.name
-                continue
-            t0 = time.time()
-            try:
-                clip = rp.record(start, end, out, s.fps, follow_key=follow_key, fog_key=fk)
-            except Exception:
-                close_game()   # replay crashed or was closed; the next run resumes from here
-                raise
-            took = time.time() - t0
-            final = None
-            if clip:
-                final = out / f"death_{d.index:02d}_{fmt(d.time_s)}_{view}.webm"
-                if final.exists():
-                    final.unlink()
-                clip.rename(final)
-            print(f"    {view:4} {'saved ' + final.name if final else 'NO FILE PRODUCED'} ({took:.0f}s)")
-            clips[view] = final.name if final else None
+            print(f"    {view}:")
+            clips[view] = record_clip(rp, s, start, end, final, follow_key, fk)
         results.append({**d.to_dict(), "clips": clips, "clip_start_s": start, "clip_end_s": end})
 
     (out / "deaths.json").write_text(json.dumps({

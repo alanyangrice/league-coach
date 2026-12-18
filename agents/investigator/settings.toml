@@ -1,0 +1,18 @@
+# The investigator re-reviews flagged deaths with tools. It reuses agents/review for the coaching
+# method, the answer format, the role file and student.md, and adds system.md from this folder.
+
+[model]
+name = "claude-opus-5-5"   # LEAGUECOACH_MODEL overrides this
+effort = "high"
+max_tokens = 32000
+
+[budget]
+max_tool_calls = 14        # after this the agent must submit
+max_frames_per_call = 12   # images one get_frames call may return
+max_turns = 24
+
+# What the agent sees before its first tool call (seconds relative to the death).
+[start]
+team_full = [-30, -20, -15, -10, -6, -3, -1, 0]
+team_minimap = [-30, -20, -10, -5, 0]
+team_hud = [-10, 0]
