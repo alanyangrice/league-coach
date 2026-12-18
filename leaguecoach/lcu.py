@@ -16,6 +16,10 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 CONTEXT = {"componentType": "replay-button_match-history"}
 
 
+class ReplayUnavailable(RuntimeError):
+    """The client can't play this replay (old patch, expired, ...). Retrying won't help."""
+
+
 class LCU:
     def __init__(self, league_dir: Path):
         lockfile = league_dir / "lockfile"
@@ -66,7 +70,7 @@ class LCU:
             if state == "watch":
                 return
             if state in ("incompatible", "missingOrExpired", "unsupported", "error", "lost"):
-                raise RuntimeError(f"Replay for game {game_id} can't be used: state={state}. "
+                raise ReplayUnavailable(f"Replay for game {game_id} can't be used: state={state}. "
                                    "Replays only play on the patch they were recorded on.")
             if state == "download" and not requested:
                 print(f"  downloading replay {game_id} ...")

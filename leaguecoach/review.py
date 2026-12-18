@@ -186,33 +186,29 @@ def _load_raw(match_dir: Path, match_id: str, s: config.Settings) -> tuple[dict,
     return json.loads(mj.read_text()), json.loads(tj.read_text())
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--match", help="Match id (default: most recently captured)")
-    ap.add_argument("--death", type=int, help="Only this death number")
-    ap.add_argument("--dry-run", action="store_true", help="Extract frames and write the prompt, skip the API call")
-    args = ap.parse_args()
-    s = config.load()
+def latest_match_dir(s: config.Settings) -> Path:
+    caps = sorted(s.clips_dir.glob("*/deaths.json"), key=lambda p: p.stat().st_mtime)
+    if not caps:
+        sys.exit("No captured matches yet. Run python -m leaguecoach.capture first.")
+    return caps[-1].parent
 
-    if args.match:
-        match_dir = s.clips_dir / args.match
-    else:
-        caps = sorted(s.clips_dir.glob("*/deaths.json"), key=lambda p: p.stat().st_mtime)
-        if not caps:
-            sys.exit("No captured matches yet. Run python -m leaguecoach.capture first.")
-        match_dir = caps[-1].parent
+
+def review_match(s: config.Settings, match_dir: Path, only: int | None = None, dry_run: bool = False,
+                 force: bool = False) -> int:
+    """Review each captured death in match_dir. Skips deaths already reviewed unless force. Returns count."""
     info = json.loads((match_dir / "deaths.json").read_text())
+    if not info["deaths"]:
+        return 0
     match, timeline = _load_raw(match_dir, info["match_id"], s)
     me = info["me"]
     work = match_dir / "frames"
-
-    if not args.dry_run and not (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")):
-        print("Note: ANTHROPIC_API_KEY is not set in .env; trying other Anthropic credentials.")
-
+    done = 0
     for d in info["deaths"]:
-        if args.death and d["index"] != args.death:
+        if only and d["index"] != only:
             continue
         tag = f"death_{d['index']:02d}"
+        if not (force or dry_run) and (match_dir / f"{tag}_review.json").exists():
+            continue
         print(f"{tag} at {datasheet.mmss(d['time_s'])}: extracting frames...")
         team_clip, all_clip = _clip(d, "team", match_dir), _clip(d, "all", match_dir)
         start = d["clip_start_s"]
@@ -225,7 +221,7 @@ def main() -> None:
             SYSTEM + "\n\n" + "\n".join(b["text"] if b["type"] == "text" else "<image>" for b in content),
             encoding="utf-8")
         print(f"  {len(team)} team frames, {len(mini)} minimap close-ups, {len(allv)} no-fog frames")
-        if args.dry_run:
+        if dry_run:
             continue
         print(f"  asking {MODEL}...")
         review, usage = call_claude(content)
@@ -233,6 +229,20 @@ def main() -> None:
         (match_dir / f"{tag}_review.md").write_text(to_markdown(review, d, me, info["match_id"], usage), encoding="utf-8")
         print(f"  {review['verdict']}: {review['headline']}")
         print(f"  saved {tag}_review.md ({usage['input_tokens']} in / {usage['output_tokens']} out tokens)")
+        done += 1
+    return done
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--match", help="Match id (default: most recently captured)")
+    ap.add_argument("--death", type=int, help="Only this death number")
+    ap.add_argument("--dry-run", action="store_true", help="Extract frames and write the prompt, skip the API call")
+    ap.add_argument("--force", action="store_true", help="Redo deaths that already have a review")
+    args = ap.parse_args()
+    s = config.load()
+    match_dir = s.clips_dir / args.match if args.match else latest_match_dir(s)
+    review_match(s, match_dir, args.death, args.dry_run, args.force or bool(args.death))
 
 
 if __name__ == "__main__":

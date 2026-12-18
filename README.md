@@ -49,3 +49,20 @@ Riot timeline. The verdict is judged only on what your team could see; the no-fo
 separate hindsight section. Output: `clips/<match>/death_NN_review.md` and `.json`.
 Cost is about 70k input tokens per death (roughly $0.35 on claude-opus-5-5).
 Override the model with `LEAGUECOACH_MODEL`, effort with `LEAGUECOACH_EFFORT`.
+
+## Phase 3: automatic queue and review page
+
+    start_coach.bat                                        # page + background queue, both at once
+    .venv\Scripts\python -m leaguecoach.web                # review page at http://127.0.0.1:8765
+    .venv\Scripts\python -m leaguecoach.batch              # capture + review new games once
+    .venv\Scripts\python -m leaguecoach.batch --watch      # keep checking every 10 minutes
+    .venv\Scripts\python -m leaguecoach.batch --status     # what has been processed
+
+The queue looks at your last 5 games, skips anything already done (state in `clips/_queue.json`),
+and only records when the client is idle (not in lobby, queue, champ select or a game) and, in
+watch mode, the PC has had no input for 5 minutes (`--idle`). Non-Rift games and replays from an
+old patch are skipped.
+
+On the page: pick a game, pick a death, switch between your team's vision and no fog (V), click
+any line of the review to jump the clip there, and save whether you agree with the verdict, your
+tags and notes (stored in `clips/<match>/notes.json`).

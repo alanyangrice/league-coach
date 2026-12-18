@@ -49,6 +49,15 @@ def fmt(t: float) -> str:
     return f"{int(t // 60):02d}-{int(t % 60):02d}"
 
 
+def recent_match_ids(s: config.Settings, lcu: LCU, count: int = 10) -> list[str]:
+    """Your most recent match ids, newest first."""
+    if s.riot_api_key:
+        api = RiotAPI(s.riot_api_key, s.region)
+        puuid = api.puuid(s.riot_id) if s.riot_id else lcu.current_puuid()
+        return api.match_ids(puuid, count)
+    return [f"{s.platform.upper()}_{g}" for g in lcu.recent_game_ids(count)]
+
+
 def load_match(s: config.Settings, lcu: LCU, match_id: str | None, list_only: bool):
     if s.riot_api_key:
         api = RiotAPI(s.riot_api_key, s.region)
@@ -76,26 +85,20 @@ def load_match(s: config.Settings, lcu: LCU, match_id: str | None, list_only: bo
     return f"{s.platform.upper()}_{game_id}", game_id, puuid, match, timeline, "lcu"
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--match", help="Match id like NA1_5123456789 (default: most recent)")
-    ap.add_argument("--list", action="store_true", help="List recent matches and exit")
-    ap.add_argument("--keep-open", action="store_true", help="Leave the replay open when done")
-    args = ap.parse_args()
-
-    s = config.load()
-    lcu = LCU(s.league_dir)
-    match_id, game_id, puuid, match, timeline, source = load_match(s, lcu, args.match, args.list)
+def capture_match(s: config.Settings, lcu: LCU, match_id: str | None = None, keep_open: bool = False) -> Path:
+    """Record team-vision and no-fog clips for every death in one match. Returns the match folder."""
+    match_id, game_id, puuid, match, timeline, source = load_match(s, lcu, match_id, False)
     me, deaths = find_deaths(match, timeline, puuid)
     print(f"{match_id}: {me['championName']} (team {me['teamId']}), {len(deaths)} deaths [{source}]")
-    if not deaths:
-        return
-
     out = s.clips_dir / match_id
     out.mkdir(parents=True, exist_ok=True)
     # Keep the raw match data next to the clips; the review step builds its data sheet from it.
     (out / "match.json").write_text(json.dumps(match))
     (out / "timeline.json").write_text(json.dumps(timeline))
+    if not deaths:
+        (out / "deaths.json").write_text(json.dumps({
+            "match_id": match_id, "source": source, "me": me, "deaths": []}, indent=2))
+        return out
 
     if game_running():
         raise SystemExit("A League game or replay is already open. Close it and run again.")
@@ -142,8 +145,17 @@ def main() -> None:
         # "team": what you could see (your team's fog) - the basis for judging the decision.
         # "all":  no team restriction (both teams' vision) - what actually happened.
         for view, fk in (("team", fog_key), ("all", "f3")):
+            final = out / f"death_{d.index:02d}_{fmt(d.time_s)}_{view}.webm"
+            if final.exists() and final.stat().st_size > 1_000_000:
+                print(f"    {view:4} already recorded ({final.name})")   # resuming after a crash
+                clips[view] = final.name
+                continue
             t0 = time.time()
-            clip = rp.record(start, end, out, s.fps, follow_key=follow_key, fog_key=fk)
+            try:
+                clip = rp.record(start, end, out, s.fps, follow_key=follow_key, fog_key=fk)
+            except Exception:
+                close_game()   # replay crashed or was closed; the next run resumes from here
+                raise
             took = time.time() - t0
             final = None
             if clip:
@@ -155,28 +167,27 @@ def main() -> None:
             clips[view] = final.name if final else None
         results.append({**d.to_dict(), "clips": clips, "clip_start_s": start, "clip_end_s": end})
 
-    # Does the Live Client feed report kills during replay playback?
-    rp.seek(pb["length"] - 5, paused=False)
-    time.sleep(4)
-    live = rp.live_events()
-    (out / "live_events.json").write_text(json.dumps(live, indent=2))
-    live_kills = [e for e in (live or {}).get("Events", []) if e.get("EventName") == "ChampionKill"]
-    probe = {
-        "live_client_reachable": "error" not in (live or {}),
-        "champion_kill_events": len(live_kills),
-        "my_deaths_in_live_feed": [e["EventTime"] for e in live_kills
-                                   if e.get("VictimName") in {my_live.get("riotIdGameName"), my_live.get("summonerName"), me.get("summonerName")} - {None}],
-        "my_deaths_in_timeline": [d.time_s for d in deaths],
-    }
-    print(f"Live Client feed during replay: {probe}")
-
     (out / "deaths.json").write_text(json.dumps({
         "match_id": match_id, "source": source, "me": me, "camera_follow_key": follow_key,
-        "deaths": results, "live_client_probe": probe,
+        "deaths": results,
     }, indent=2))
     print(f"Done. Clips in {out}")
-    if not args.keep_open:
+    if not keep_open:
         close_game()
+    return out
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--match", help="Match id like NA1_5123456789 (default: most recent)")
+    ap.add_argument("--list", action="store_true", help="List recent matches and exit")
+    ap.add_argument("--keep-open", action="store_true", help="Leave the replay open when done")
+    args = ap.parse_args()
+    s = config.load()
+    lcu = LCU(s.league_dir)
+    if args.list:
+        load_match(s, lcu, None, True)
+    capture_match(s, lcu, args.match, args.keep_open)
 
 
 if __name__ == "__main__":

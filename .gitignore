@@ -4,3 +4,5 @@ __pycache__/
 clips/
 *.webm
 capture_run.log
+batch_run.log
+web.log
