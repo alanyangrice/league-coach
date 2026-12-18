@@ -19,7 +19,9 @@ from urllib.parse import unquote, urlparse
 from . import config
 from .datasheet import display_name
 
-STATIC = Path(__file__).parent / "static"
+# The review page, built from web/ (React) with `npm run build`. The build is committed, so using
+# the coach needs no Node.js.
+WEBUI = Path(__file__).parent / "webui"
 SAFE = re.compile(r"^[A-Za-z0-9_\-\.]+$")
 
 
@@ -102,7 +104,8 @@ class Handler(BaseHTTPRequestHandler):
         size = p.stat().st_size
         ctype = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
         ctype = {".webm": "video/webm", ".js": "text/javascript", ".css": "text/css",
-                 ".html": "text/html; charset=utf-8", ".svg": "image/svg+xml"}.get(p.suffix, ctype)
+                 ".html": "text/html; charset=utf-8", ".svg": "image/svg+xml", ".woff2": "font/woff2",
+                 ".woff": "font/woff"}.get(p.suffix, ctype)
         rng = self.headers.get("Range")
         start, end = 0, size - 1
         if rng and rng.startswith("bytes="):
@@ -116,8 +119,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Accept-Ranges", "bytes")
-        if p.suffix in (".html", ".js", ".css"):
-            self.send_header("Cache-Control", "no-cache")  # pick up page changes without a hard reload
+        if p.suffix == ".html":
+            self.send_header("Cache-Control", "no-cache")  # pick up a new build without a hard reload
+        elif "assets" in p.parts:
+            self.send_header("Cache-Control", "public, max-age=31536000, immutable")  # file names carry a hash
         self.send_header("Content-Length", str(end - start + 1))
         self.end_headers()
         with p.open("rb") as f:
@@ -143,9 +148,10 @@ class Handler(BaseHTTPRequestHandler):
         path = unquote(urlparse(self.path).path)
         parts = [p for p in path.split("/") if p]
         if not parts:
-            return self._file(STATIC / "index.html")
-        if parts[0] == "static" and 2 <= len(parts) <= 3 and all(SAFE.match(x) for x in parts[1:]):
-            return self._file(STATIC.joinpath(*parts[1:]))
+            return self._file(WEBUI / "index.html")
+        if parts[0] not in ("api", "clips") and len(parts) <= 3 and all(SAFE.match(x) for x in parts):
+            f = WEBUI.joinpath(*parts)   # built assets (/assets/..., /favicon.svg) and fonts
+            return self._file(f) if f.is_file() else self.send_error(404)
         if parts[:2] == ["api", "matches"]:
             queue = _read(self.clips_dir / "_queue.json", {})
             ms = [m for d in self.clips_dir.iterdir() if d.is_dir() and (m := match_summary(d, queue))]

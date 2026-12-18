@@ -66,3 +66,18 @@ old patch are skipped.
 On the page: pick a game, pick a death, switch between your team's vision and no fog (V), click
 any line of the review to jump the clip there, and save whether you agree with the verdict, your
 tags and notes (stored in `clips/<match>/notes.json`).
+
+### Changing the review page
+
+The page is React + TypeScript + Tailwind + shadcn/ui in `web/`, built with Vite into
+`leaguecoach/webui/`. The build is committed, so using the coach needs no Node.js. To change it
+(Node 20+):
+
+    cd web
+    npm install
+    npm run dev      # live page at http://localhost:5173, talks to the Python server on 8765
+    npm run build    # writes leaguecoach/webui; commit it
+
+Design rules (colors, type, layout per window size) are in `web/DESIGN.md`, and
+`.claude/skills/frontend-design` is Anthropic's front-end design skill that Claude follows when
+editing the page. Screenshots at phone, tablet, laptop and ultrawide sizes are in `docs/screenshots/`.

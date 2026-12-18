@@ -6,3 +6,5 @@ clips/
 capture_run.log
 batch_run.log
 web.log
+web/node_modules/
+web/dist/
